@@ -64,6 +64,7 @@ dotnet publish src/DashboardBuilder/DashboardBuilder.csproj -c Release -o /unifi
 - **Live:** `webapps-dev.dashboardbuilder.service`, Kestrel `:5105`, Apache `:8443`, path
   `/dashboardbuilder`. Stop → copy → start for server changes — never copy a DLL over the running
   process ([live-service.md](docs/operations/live-service.md)).
+- **Temp files:** name every temp file or folder you create in `$TMPDIR` `claude-tmp-<sid8>-<name>` (`<sid8>` = first 8 characters of the session id); the Stop hook `reap-session-tmp.sh` deletes them ([hooks.md](docs/development/hooks.md)). Remove anything else you create before you finish. The scratchpad is deleted at session end (`reap-session-scratchpad.sh`): never keep anything there you need later.
 - **Never `pkill -f DashboardBuilder.dll`** (matches the live service) — stop dev runs by port.
 - **Credentials** (SSH + ClickHouse): git-ignored
   [credentials.local.md](docs/operations/credentials.local.md) — never in shared docs. All never-do rules: [safe-operations.md](docs/operations/safe-operations.md).
