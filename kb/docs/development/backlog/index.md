@@ -15,6 +15,7 @@ The only place for work not yet built, grouped by topic. Read it before picking 
 | [data-source-hardening.md](data-source-hardening.md) | Data Source security, robustness and UX gaps from the 2026-11-17 review: live host allowlist, canvas overview, keyboard relationships, stale answers, server bounds; the 2026-11-18 13-principle design review (its remainders) |
 | [custom-sql.md](custom-sql.md) | Edit SQL and the MySQL syntax: silent differences, refusals, card gaps, round-trip false alarms, operations; one decision to settle |
 | [charts-and-formatting.md](charts-and-formatting.md) | chart, authoring, formatting and export gaps |
+| [category-axis-nesting.md](category-axis-nesting.md) | design spec: nested category axis, long-label ladder, sort scope |
 | [analytics-and-maps.md](analytics-and-maps.md) | statistics, forecasting, clustering, P42, maps |
 | [platform.md](platform.md) | persistence, P45, P44, open risks, workbook additions, decisions to settle |
 | [journeys-and-releases.md](journeys-and-releases.md) | journeys and acceptance scenarios, releases R1a–R3, quality targets |

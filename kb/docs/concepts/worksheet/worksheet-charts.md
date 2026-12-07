@@ -1,5 +1,5 @@
 ---
-components: [src/DashboardBuilder/Features/Dashboard/, tests/live/]
+components: [src/DashboardBuilder/Features/Dashboard/, tests/live/, tests/js/category-nest.test.mjs, tests/js/category-nest-view.test.mjs]
 ---
 # Worksheet charts — types, rendering, export
 
@@ -207,9 +207,23 @@ On Bar / Line / Area the card opens with a row of **items**: Reference line, Ban
 - **Every category is shown and labelled — the pane scrolls instead of squeezing.**
   - `chartFit` (`Dashboard/chart-fit.js`, pure) gives each category a slot: 28px along a bottom axis (wider for grouped bars: 12px per bar), 24px down a left axis. It sets the host's `--chart-min-w` / `--chart-min-h`.
   - A chart with more categories than fit (e.g. 50 customers on a narrow pane) keeps that size and `#ws-chart` scrolls: sideways for vertical bars / lines / area / combo / histogram / boxplot, down for horizontal bars, both for a heatmap.
-  - Category axes label every category (`interval: 0`, no `hideOverlap`). Bottom labels turn upright when they can't sit side by side (re-checked on resize). Bottom labels truncate at 160px (an upright one at about 40 % of a short pane, 48px at least — `rotatedLabelCap`, so a small dashboard widget shows "Philip…" instead of clipping), left labels at 200px; the tooltip carries the full name.
+  - Category axes label every category (`interval: 0`, no `hideOverlap`). Left labels truncate at 200px; the tooltip carries the full name.
+  - **Axis text is 14px** (`--fs-body`) on bar, stacked, line, area and combo charts: the category and value axes and the axis title. Waterfall, histogram, box plot, heatmap, Gantt and bullet keep ECharts' 12px default and the old rule below.
+  - **Bottom label ladder** (bar, stacked, line, area, combo; not a date axis) — `labelLadder` in `chart-fit.js`, re-judged on every resize against the width one category has (measured on a canvas at 14px, else 7.5px a character), the same for a nested axis's inner labels:
+    1. **One line**, level, when every label fits beside its neighbour (8px clear).
+    2. **Two lines**, level, when every label either fits or can be split at a space into two lines that fit. Never three; one label that cannot wrap sends all of them to the next rung.
+    3. **Tilted 45°**, the end of each label at its tick, cut with an ellipsis at `tiltedLabelCap` (about 40 % of a short pane's height, within 48–160px; the tooltip has the full name). Never upright: a 45° label takes about 70 % of the height and reads easily.
+  - A tilted label hangs left of its tick, so the first labels can pass the chart's left edge; the chart widens the grid's left margin by the shortfall (`fitTilt`, from `tiltOverhang`) and gives it back when the labels level again.
+  - Waterfall, histogram, box plot and heatmap labels still turn upright (90°) when they can't sit side by side, cut at 160px (an upright one at about 40 % of a short pane, 48px at least: `rotatedLabelCap`).
+  - Value-axis labels drop the ones that would overlap (`hideOverlap`), so 7-digit values on a narrow axis thin out.
   - Pie, donut, treemap and scatter have no category axis and always fit the pane.
-- **Fit** (P23, `format.fit`) — `applyFitMode` drops the minimum width / height (and the zoom) on the fitted axis. Fit width / Entire view: the **bottom** axis never drops a label — it follows the same level / upright rule as Standard, judged against the shared pane width (`chartFit(…, fittedX)`), so crowded labels stay upright; only a **date** axis thins out (below). Fit height / Entire view: a **left** category axis's labels still thin out (`hideOverlap`) instead of forcing a slot each.
+- **Nested category axis** — with two or more category dimensions on a vertical bar, stacked, line, area or combo chart, each outer value is written once, centred over the run of categories it covers, instead of repeating in every `East / Q1` label.
+  - The inner dimension keeps the axis labels. Each outer dimension is a row under them (22px: a 14px line plus 8px, after a 4px gap): the innermost outer level nearest the plot, the outermost lowest. A hairline separates the rows and a vertical divider marks each group boundary. At most 3 rows are drawn; with more dimensions the outermost ones join into one row (`a / b`).
+  - The rows are ECharts `graphic` elements (`Dashboard/category-nest-view.js`), positioned from the plot's live rectangle so groups of different size line up; they are redrawn on every resize. The chart reserves their strip in `grid.bottom` and moves an X title below them. The category data stays the joined name, so the tooltip and selection are unchanged.
+  - **Nest or join:** the axis nests only when at least half of the outer labels fit their span in full (measured at 14px on a canvas, else estimated); otherwise it keeps joined labels (`Region / Country`) on the single-row ladder. Widening the pane can make labels fit, so the chart redraws the other way on resize. A group of one category is one slot wide, so most one-category groups mean joined labels.
+  - A label wider than its span is cut with an ellipsis. Spans follow the order of the rows: with a global sort a repeated outer value is a separate span each time it appears.
+  - These keep joined labels for now: horizontal bars, a date axis, and a chart past 1,000 categories (the zoom slider). The Within group / Across all sort scope is not built either. Pending design: [category-axis-nesting.md](../../development/backlog/category-axis-nesting.md).
+- **Fit** (P23, `format.fit`) — `applyFitMode` drops the minimum width / height (and the zoom) on the fitted axis. Fit width / Entire view: the **bottom** axis never drops a label — it follows the same ladder as Standard, judged against the shared pane width (`chartFit(…, fittedX)`), so crowded labels wrap or tilt; only a **date** axis thins out (below). Fit height / Entire view: a **left** category axis's labels still thin out (`hideOverlap`) instead of forcing a slot each.
 - **Big charts.**
   - Past **1,000** categories an axis stops growing. A themed **zoom slider** (plus wheel / drag in the plot) shows a pane-width window of categories at a time (`addZoom`).
   - Past **1,500** marks the chart draws on **canvas** instead of SVG. Bars use ECharts' large mode (unless a bar carries its own colour) and lines use LTTB sampling, so peaks survive (`tuneForSize`).
@@ -221,9 +235,9 @@ Only when the chart's first dimension is a date. Code: `Dashboard/date-axis.js` 
 
 - **Shortening.** Datetime labels are shortened to what varies across the data: midnight-only reads as dates, one day as times, one year drops the year, zero seconds drop. Other text is left alone.
 - **Thin out** draws only as many labels as fit the measured text width (canvas `measureText` in the axis font) plus 8px.
-  - Labels are spread evenly with the **first and last always shown** and none touching; end labels hang inward. A left axis needs 18px a label.
+  - Labels are spread evenly with the **first and last always shown** and none touching; end labels hang inward. A left axis needs 22px a label (a 14px line and 4px clear).
   - When ticks land a day or more apart, the time of day is dropped.
-  - A bottom axis that can't hold three horizontal labels turns them upright.
+  - A bottom axis that can't hold three horizontal labels turns them upright (90°); when upright shows no more labels than level would, it still turns upright. The date axis keeps the upright rule: the 45° ladder is for category labels.
   - Works on the left axis of horizontal bars too, and is re-planned on resize.
 - **Show all** keeps every label, shortened.
 - The tooltip keeps the full value.

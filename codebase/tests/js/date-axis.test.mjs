@@ -91,3 +91,11 @@ test("left axes get a row per label height", () => {
   assert.ok(p.indices.length <= 300 / 18 + 1 && p.indices.length > 3);
   assert.equal(p.rotate, 0);
 });
+
+test("a bottom axis too narrow for three level labels turns them upright even when upright shows no more of them (a tie is not a reason to stay level)", () => {
+  const labels = Array.from({ length: 60 }, (_, i) => `2026-10-01 ${String(i % 24).padStart(2, "0")}:00`);
+  const measure = (t) => t.length * 6; // 96px labels
+  const p = axisLabelPlan({ labels, length: 40, side: "bottom", measure }); // room for two upright labels (22px each), two level ones would overlap the plot
+  assert.equal(p.rotate, 90);
+  assert.deepEqual([p.indices[0], p.indices.at(-1)], [0, 59]);
+});

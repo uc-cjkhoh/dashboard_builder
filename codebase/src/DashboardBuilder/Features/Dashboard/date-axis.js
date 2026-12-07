@@ -5,7 +5,7 @@
 
 const RE = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/;
 const GAP = { bottom: 8, left: 4 }; // px kept clear between two shown labels
-const LINE = 14;                    // px a label occupies along a left axis (and across an upright bottom one)
+const LINE = 18;                    // px a label occupies along a left axis (and across an upright bottom one): one 14px line
 const pad = (n) => String(n).padStart(2, "0");
 
 /** { y, mo, d, h, mi, s, hasTime, ms } for "YYYY-MM-DD[ HH:MM[:SS]]", else null. */
@@ -63,7 +63,7 @@ function layout(texts, n, length, side, measure) {
   const want = Math.min(n, 3);
   if (flat.length >= want) return { indices: flat, rotate: 0 };
   const upright = spread(n, Math.floor(span / (LINE + GAP.left)) + 1, slot, LINE + GAP.left);
-  return upright.length > flat.length ? { indices: upright, rotate: 90 } : { indices: flat, rotate: 0 };
+  return upright.length >= flat.length ? { indices: upright, rotate: 90 } : { indices: flat, rotate: 0 }; // level cannot show three: upright, unless it shows fewer (a tie goes upright: two level labels would not fit)
 }
 
 /**
