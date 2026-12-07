@@ -16,6 +16,7 @@ export const FIT = {
   axisCharPx: 7.5, // the same at --fs-body (14px): the cartesian family's category and value axes
   labelGap: 8,     // px kept clear between two neighbouring bottom labels
   labelSlack: 2,   // a label this much wider than its room still counts as fitting (the gap absorbs it): a fraction of a pixel never widens the slot
+  tickPx: 32,      // px of plot height one value-axis tick (label) needs: a short chart gets fewer ticks, not touching labels
   slotMax: 112,    // a bottom slot widens for its labels up to this many px; a longer label is cut with an ellipsis
   minLabel: 34,    // the room (px) three letters and an ellipsis need: with less, the labels that overlap are thinned out
   maxSlots: 1000,  // past this many categories the axis zooms (a slider window) instead of scrolling
@@ -79,6 +80,12 @@ export function chartFit(spec, width = 0, height = 0, fittedX = false, measure =
     else out.minHeight = labels.length * slot + FIT.gutter;
   }
   return out;
+}
+
+/** How many ticks a vertical value axis asks ECharts for in a plot `height` px tall: one per FIT.tickPx, between 2 and ECharts' default 5 (a tall chart is unchanged). 0 / unknown = the default. */
+export function valueSplitNumber(height) {
+  if (!(height > 0)) return 5;
+  return Math.min(5, Math.max(2, Math.floor(height / FIT.tickPx)));
 }
 
 // The bottom label ladder of the cartesian family (bar, stacked, line, area, combo; not a date axis, which thins its own labels). Labels stay

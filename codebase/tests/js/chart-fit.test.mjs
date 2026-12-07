@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chartFit, slotFor, FIT, labelLadder, wrapLabel, fitLabel } from "../../src/DashboardBuilder/Features/Dashboard/chart-fit.js";
+import { chartFit, slotFor, FIT, labelLadder, wrapLabel, fitLabel, valueSplitNumber } from "../../src/DashboardBuilder/Features/Dashboard/chart-fit.js";
 
 const cats = (n, name = "c") => Array.from({ length: n }, (_, i) => `${name}${i}`);
 const letters = (n) => Array.from({ length: n }, (_, i) => String.fromCharCode(97 + (i % 26))); // one letter: fits the 28px slot, so the slot is the base one
@@ -134,4 +134,15 @@ test("chartFit: nested outer rows are judged on the inner labels, which then tak
   const f = chartFit({ type: "bar", categories: tuples.map((t) => t.join(" / ")), categoryTuples: tuples, series: [{}] }, 1000, 0, true, est);
   assert.ok(f.nest);
   assert.equal(f.wrap, undefined); // 12 chars x 8 = 96 + 8 <= (1000 - 96) / 4 = 226: one line
+});
+
+test("valueSplitNumber: about one tick per 32px of plot height, never more than ECharts' default 5, never fewer than 2", () => {
+  assert.equal(FIT.tickPx, 32);
+  assert.equal(valueSplitNumber(74), 2);   // a 150px dashboard tile: 8 labels 10px apart become 2-3
+  assert.equal(valueSplitNumber(100), 3);
+  assert.equal(valueSplitNumber(160), 5);  // from 160px up the default stays: tall charts are unchanged
+  assert.equal(valueSplitNumber(400), 5);
+  assert.equal(valueSplitNumber(20), 2);
+  assert.equal(valueSplitNumber(0), 5);    // height unknown: the default
+  assert.equal(valueSplitNumber(undefined), 5);
 });

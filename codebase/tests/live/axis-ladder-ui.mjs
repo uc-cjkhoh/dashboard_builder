@@ -86,6 +86,22 @@ try {
     const r = await draw('short', 520);
     must(r.fontSizes.every((s) => s === 14), 'every chart text is 14px: ' + J(r.fontSizes));
   });
+  await check('a short dashboard tile asks for fewer value ticks: the labels keep 24px between their centres; a tall chart keeps its usual ticks', async () => {
+    const ticks = (w, h, widget) => b.evaluate(`(async () => {
+      document.querySelectorAll('#lad-host').forEach((e) => e.remove());
+      const host = document.createElement('div'); host.id = 'lad-host';
+      host.className = ${J(widget ? 'board-widget__body ws-chart' : 'ws-chart')};
+      host.style.cssText = 'position:fixed;left:280px;top:70px;z-index:99999;width:${w}px;height:${h}px;background:#fff';
+      document.body.append(host);
+      window.__chart.renderChart(host, { type: 'bar', categories: ['Indonesia', 'Malaysia', 'Philippines'], series: [{ name: 'q', data: [5, 4, 7] }], format: {} });
+      await new Promise((r) => setTimeout(r, 800));
+      const c = [...host.querySelectorAll('svg text')].filter((t) => /^[0-9]+$/.test(t.textContent)).map((t) => { const r = t.getBoundingClientRect(); return (r.top + r.bottom) / 2; }).sort((a, b) => a - b);
+      return { n: c.length, gap: c.length > 1 ? Math.min(...c.slice(1).map((y, i) => y - c[i])) : null }; })()`);
+    const tile = await ticks(300, 150, true);
+    must(tile.n >= 2 && tile.gap >= 24, 'a 150px tile: ' + J(tile));
+    const tall = await ticks(400, 420, false);
+    must(tall.n >= 5 && tall.gap >= 24, 'a 420px chart keeps its ticks: ' + J(tall));
+  });
   await check('widening the pane takes the ladder back down: a wider slot, then two lines, then one line', async () => {
     const at = {};
     for (const w of [380, 640, 900]) at[w] = await draw('twoWords', w);

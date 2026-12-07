@@ -16,7 +16,7 @@ import { circleSize, circleCells, HEATMAP_GUTTER, LABEL_FONT, cellSizeOf, labels
 import { bandsFor } from "./bullet-model.js";
 import { ganttTime, ganttAxisTime, ganttLabelMargin, ganttSizing, ganttThickness } from "./gantt-model.js";
 import { boxData, outlierPoints } from "./box-model.js";
-import { chartFit, markCount, applyFitMode, fitsWidth, rotatedLabelCap, fitLabel, ladderable, FIT } from "./chart-fit.js";
+import { chartFit, markCount, applyFitMode, fitsWidth, rotatedLabelCap, fitLabel, ladderable, valueSplitNumber, FIT } from "./chart-fit.js";
 import { applySelectionDim } from "./selection-dim.js";
 import { applyTooltipBehaviour } from "./tooltip-behaviour-model.js";
 import { wireTooltipCommands } from "./tooltip-commands.js";
@@ -158,6 +158,8 @@ export function renderChart(container, spec) {
     if (!fit.zoom) setDateAxisLabels(option, spec, paneWidth(), paneHeight());
     if (fit.nest) { option = applyNestOption(option, fit.nest); nestTk = tokens(); } // the outer rows get a strip under the axis labels
     if (ladderable(spec)) option = withLadderLabels(option, ladderLabel(spec, fit, measure)); // one line, two lines, or a wider slot
+    st.splitN = valueTicks(spec, option, paneHeight());
+    if (st.splitN < 5) option = withValueTicks(option, st.splitN); // a short chart asks for fewer value ticks
     if (fit.zoom) addZoom(option, fit);
     if (onCanvas) tuneForSize(option, spec);
   } finally { drawing = null; }
@@ -193,6 +195,11 @@ export function renderChart(container, spec) {
       fit = next;
       if (ladder) host.style.setProperty("--chart-min-w", `${fit.minWidth}px`); // the slot widened or relaxed: the pane's minimum follows
       instance.setOption({ xAxis: [].concat(option.xAxis).map((_, i) => ({ axisLabel: i === 0 && ladder ? ladderLabel(spec, fit, measure) : { rotate: fit.rotate, ...(fit.rotate ? { width: rotatedLabelCap(paneHeight()) } : {}) } })) });
+    }
+    const ticks = valueTicks(spec, option, paneHeight());
+    if (ticks !== st.splitN) { // the pane's height changed how many value ticks fit
+      st.splitN = ticks;
+      instance.setOption({ yAxis: [].concat(option.yAxis).map((a) => (a?.type === "value" ? { splitNumber: ticks } : {})) });
     }
     if (!fit.zoom) { // a date axis re-picks its labels for the new size
       const d = dateAxisLabels(option, spec, paneWidth(), paneHeight());
@@ -251,6 +258,17 @@ function ladderLabel(spec, fit, measure) {
   const avail = fit.per - FIT.labelGap + FIT.labelSlack;
   const shown = fit.wrap ? texts.map((t) => fitLabel(t, avail, measure ?? undefined)) : texts;
   return { rotate: 0, lineHeight: 18, width: fit.thin ? FIT.labelMax : Math.max(avail, 0) + 2, hideOverlap: fit.thin === true, formatter: (v, i) => shown[i] ?? String(v) }; // thin: the labels that show keep their full text (up to labelMax), the overlapping ones are hidden. ECharts cuts a line wider than `width`: 2px more (inside the 8px gap) so its own text measure, a fraction of a pixel off ours, never cuts a label that fits
+}
+// How many ticks the vertical value axis of this chart asks for (5 = ECharts' default): about one per 32px of plot height. The plot is the pane less the
+// grid's margins and the axis labels' strip; horizontal bars have their value axis along the bottom (its labels hide on overlap instead).
+function valueTicks(spec, option, height) {
+  if (!ladderable(spec) || (spec.orientation === "horizontal" && spec.type !== "combo")) return 5;
+  const g = option.grid ?? {};
+  return valueSplitNumber(height - (Number(g.top) || 0) - (Number(g.bottom) || 0) - 30);
+}
+function withValueTicks(option, n) {
+  const fix = (axis) => (axis && axis.type === "value" ? { ...axis, splitNumber: n } : axis);
+  return { ...option, yAxis: Array.isArray(option.yAxis) ? option.yAxis.map(fix) : fix(option.yAxis) };
 }
 function withLadderLabels(option, label) {
   const fix = (axis) => (axis && axis.type === "category" ? { ...axis, axisLabel: { ...axis.axisLabel, ...label } } : axis);
