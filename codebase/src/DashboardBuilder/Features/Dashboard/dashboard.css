@@ -862,6 +862,7 @@ body.is-resizing-y { cursor: ns-resize; user-select: none; }
 .ws-toolfly--wide { width: min(480px, calc(100% - 16px)); }
 .ws-tipedit__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); } /* 8px between the groups, 4px inside one (.ws-tipedit__group) */
 .ws-toolfly .ws-tipedit :is(.ws-tipedit__sel, .ws-tipedit__mode, .ws-tipedit__fsel) { width: auto; max-width: 160px; } /* the toolbar's selects sit side by side: the flyout's own `select { width: 100% }` is for a label-over-control stack */
+.ws-toolfly .ws-tipedit .ws-tipedit__grow { flex: 1 1 auto; max-width: none; } /* Font and Colour lead the two toolbar rows: they take the spare width, so no row stops short on the right */
 .ws-tipedit__group { display: flex; gap: var(--s1); }
 .ws-tipedit__tog { padding: var(--s1) var(--s2); min-width: var(--ctl-h); }
 .ws-tipedit__tog[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }

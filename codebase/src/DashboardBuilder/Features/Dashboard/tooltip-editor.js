@@ -62,8 +62,10 @@ export function createTooltipEditor({ state, commit, section }) {
   const size = select("Font size", [["", "Auto"], ...TIP_SIZES.map((s) => [String(s), `${s}px`])], (v) => patch({ size: v ? Number(v) : undefined }));
   const flag = (key, label, glyph, cls) => { const b = toggle(label, glyph, () => toggleFlag(key)); b.classList.add(cls); return b; };
   const bold = flag("bold", "Bold", "B", "ws-tipedit__tog--b"), italic = flag("italic", "Italic", "I", "ws-tipedit__tog--i"), underline = flag("underline", "Underline", "U", "ws-tipedit__tog--u");
+  font.classList.add("ws-tipedit__grow"); // the first control of each toolbar row takes the row's spare width, so the rows end flush with the text box below
   const styleGroup = el("div", "ws-tipedit__group"); styleGroup.setAttribute("role", "group"); styleGroup.setAttribute("aria-label", "Text style"); styleGroup.append(bold, italic, underline);
   const colour = select("Colour", [["", "Auto colour"], ...Object.keys(TIP_COLOURS).map((k) => [k, TIP_COLOUR_LABELS[k]])], (v) => patch({ color: v || undefined }));
+  colour.classList.add("ws-tipedit__grow");
   const aligns = ["left", "center", "right"].map((a) => { const b = toggle(`Align ${a}`, icon(`align-${a}`, { size: 16 }), () => patch({ align: a === "left" ? undefined : a })); b.dataset.align = a; return b; });
   const alignGroup = el("div", "ws-tipedit__group"); alignGroup.setAttribute("role", "group"); alignGroup.setAttribute("aria-label", "Alignment"); alignGroup.append(...aligns);
   // Insert ▾: the drawn chart's fields, read when the menu opens

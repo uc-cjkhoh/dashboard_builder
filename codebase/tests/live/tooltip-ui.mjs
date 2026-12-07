@@ -186,6 +186,12 @@ try {
     await waitFor(`${tdlg} !== null`, 'the editor in the flyout');
     must(await ev(`!!document.querySelector('#ws-toolfly .ws-flyedit.ws-tipedit') && !document.querySelector('dialog[open]') && !document.querySelector('#ws-toolfly .ws-tipedit__modal, #ws-toolfly .ws-addfield, #ws-toolfly textarea')`), 'a modal, a button or a slot is left');
     must(await ev(`document.getElementById('ws-toolfly').getBoundingClientRect().width > 400`), 'the Tooltip flyout is wider than the 320px of the other tiles');
+    { // every toolbar row ends flush with the bar's right edge (Font and Colour take each row's spare width): no gap on the right
+      const rows = await ev(`(() => { const bar = document.querySelector('#ws-toolfly .ws-tipedit__bar'), B = bar.getBoundingClientRect(), by = {};
+        for (const c of bar.children) { const r = c.getBoundingClientRect(); const k = Math.round(r.top); by[k] = Math.max(by[k] ?? 0, r.right); }
+        return Object.values(by).map((right) => Math.round(B.right - right)); })()`);
+      must(rows.length >= 2 && rows.every((gap) => Math.abs(gap) <= 1), 'each toolbar row ends at the bar\'s right edge: gaps ' + J(rows));
+    }
     must(await ev(`document.activeElement.classList.contains('ws-tipedit__doc')`), 'the editor is not focused');
     must(await ev(`document.querySelector('.ws-tipedit__preview').textContent`) === 'Automatic tooltip', 'preview');
     must((await ev(`[...document.querySelectorAll('#ws-toolfly .ws-flyedit__group')].map((g) => g.dataset.section)`)).join() === 'Text,Preview,Behaviour,More', 'sections');
