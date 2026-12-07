@@ -98,6 +98,7 @@ Gotchas that have bitten (or will bite) this app. Read before touching the area 
   on a modal with `inset: 0`; to undo a set height, go back to `fit-content` (`.dialog--rel` under 640px in `relations.css`).
 - **A grid item with `min-height: 0` shrinks under its text once the grid has a definite height.** Resetting a two-panel grid to one column
   for a narrow window needs `min-height: auto` back on the panels, or the first panel's row collapses and the next one overlaps it (the relationship dialog under 880px).
+- **A live tick must not rebuild the flyout.** A Marks control being dragged or typed in commits through `commit()` with `isLive()` true (`Core/live.js`), which emits `worksheet:changed` with `live: true`; the listener in `dashboards.js` then only calls `runChart()`, never `renderShelves()` (a rebuild replaces the slider or input mid-drag and the drag is lost). Only presentation-only settings may go live: they redraw from the result cache, so no query and no `Loading…` flash per tick. A control whose key reaches the plan (Top N, filters, fields) must stay release-only. The release (`change`) cancels the pending frame and commits for real. Opt a number field in with `fmtNumber(..., { live: true })`, and refuse through `liveRefuse` (silent mid-typing).
 - **A cache hit means no query.** Presentation-only changes re-render from the worksheet's result
   cache. If a change *should* re-query, it must change the plan (see
   [worksheet-query.md § Query lifecycle](../concepts/worksheet/worksheet-query.md#query-lifecycle)).

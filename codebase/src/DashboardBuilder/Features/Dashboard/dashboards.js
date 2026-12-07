@@ -7,6 +7,7 @@ import { fieldPillOptions, filterPillOptions, filterSummary, markGrid } from "./
 import { visibleTools } from "./toolbar-rules.js";
 import { roleOf, STAT_SINGLE_TABLE, showMeOptions, dimsFor } from "./show-me-rules.js";
 import { toggle, makeButton, toast, fieldError, confirmDestructive, copyText } from "../Core/ui.js";
+import { isLive, liveFrames } from "../Core/live.js";
 import { LIMITS, number, percent, percentLabel, isFraction, PERCENT_MESSAGE, DEFAULT_PERCENTILE } from "../Core/validate.js";
 import { aggsFor, checkAdd, checkFilter, viewCounts, withCategories, opsFor, OP_LABELS } from "./filter-rules.js";
 import { freshSheet, entities, relationships, activeWorksheet, isWorksheetActive, updateSheet, bus, defaultFormat, defaultMarks, sharedFilters, metaOf, nameOf, setFieldMeta, emptySheet, parameters, updateParameter, hierarchies, palettes, setPalettes, calculations, worksheets, addCalculation, removeCalculation, renameTab } from "../Core/store.js";
@@ -303,7 +304,8 @@ export function initDashboards() {
   let pageTimer = null;   // Pages autoplay interval id (transient; never persisted)
 
   bus.addEventListener("view:changed", sync);
-  bus.addEventListener("worksheet:changed", () => {
+  bus.addEventListener("worksheet:changed", (ev) => {
+    if (ev.detail?.live) { if (isWorksheetActive()) runChart(); return; } // a live tick of a Marks control: repaint only, the open flyout stays as it is (isLive)
     const d = activeWorksheet();
     // A restored sheet's calculated pills take the live calculation's type / role (open).
     if (d && isWorksheetActive()) syncCalcPills(d.sheet, calculations, catalogFromEntities([...entities.values()]), parameters);
@@ -2587,9 +2589,13 @@ export function initDashboards() {
     const row = el("div", "ws-fmt-text__row");
     const inp = el("input", "input ws-fmt-input ws-fmt-text__input");
     inp.type = "text"; inp.value = labelTextOf(f) ?? ""; inp.placeholder = "<Value>"; inp.maxLength = LIMITS.labelText; inp.setAttribute("aria-label", "Label text");
+    let ticked = false; // a live tick applied something: a refused release puts the kept text back on the chart too
+    const frames = liveFrames((text) => { const r = cleanLabelText(text); if (r.ok) { store("labelText", r.value); ticked = true; } }); // the label follows the typing; an invalid text waits for the release
+    inp.addEventListener("input", () => frames.push(inp.value));
     inp.addEventListener("change", () => {
+      frames.cancel();
       const r = cleanLabelText(inp.value);
-      if (!r.ok) { toast(r.error, "danger"); inp.value = labelTextOf(f) ?? ""; return; } // the redraw puts the kept text back
+      if (!r.ok) { toast(r.error, "danger"); inp.value = labelTextOf(f) ?? ""; if (ticked) { ticked = false; store("labelText", labelTextOf(f) ?? null); } return; } // the redraw puts the kept text back
       store("labelText", r.value);
     });
     const dots = el("button", "btn btn--ghost ws-fmt-dots", "\u2026"); dots.type = "button";
@@ -2857,9 +2863,9 @@ export function initDashboards() {
     });
     const range = (key, other, label) => flyCtl(key, fmtNumber(label, f[key], "auto", (v) => {
       const err = colourRangeError(...(key === "colorMin" ? [v, f[other]] : [f[other], v]));
-      if (err) { toast(err, "danger"); set({ [key]: f[key] }); return; } // redraw puts the kept value back
+      if (err) { if (!isLive()) { toast(err, "danger"); set({ [key]: f[key] }); } return; } // redraw puts the kept value back (mid-typing: nothing applied yet)
       set({ [key]: v });
-    }));
+    }, { live: true }));
     const lineMarkers = () => { const tmp = el("div"); wireLineControls(tmp, s, fmtSelect, (next) => { s.format = next; commit(dash, s); }, ["lineMarkers"]); return tmp.firstElementChild ? flyCtl("lineMarkers", tmp.firstElementChild) : null; };
     const limits = () => { // start / end (or the centre of a diverging scale), closed until asked for
       const box = el("details", "ws-colourfly__limits"); box.open = limitsOpen;
@@ -2869,9 +2875,9 @@ export function initDashboards() {
       const body = el("div", "ws-colourfly__limitsbody");
       if (panelScale === "diverging") body.append(flyCtl("colorCentre", fmtNumber("Colour centre", f.colorCentre, "auto", (v) => { // cool above, warm below; no pins (the ends follow the centre)
         const err = colourCentreError(v);
-        if (err) { toast(err, "danger"); set({ colorCentre: f.colorCentre }); return; }
+        if (err) { if (!isLive()) { toast(err, "danger"); set({ colorCentre: f.colorCentre }); } return; }
         set({ colorCentre: v });
-      })));
+      }, { live: true })));
       else body.append(range("colorMin", "colorMax", "Colour from"), range("colorMax", "colorMin", "Colour to"));
       box.append(body);
       return box;
@@ -3110,8 +3116,8 @@ export function initDashboards() {
     }
     return wrap;
   }
-  // Every edit goes through commit() → worksheet:changed → renderShelves + runChart.
-  const commit = (dash, sheet) => updateSheet(dash.id, sheet);
+  // Every edit goes through commit() → worksheet:changed → renderShelves + runChart (a live tick of a Marks control, isLive(): runChart only, so the flyout stays put — D174).
+  const commit = (dash, sheet) => updateSheet(dash.id, sheet, { live: isLive() });
 
   // A legend click highlights that item (a second click clears it); on a legend that lists a dimension's members
   // (`field` + `raw`) it also selects the member, so the selection bar offers Keep only / Exclude (the click-to-filter path).
@@ -3216,9 +3222,9 @@ export function initDashboards() {
     const pctField = (label, key, value) => fmtNumber(label, value, key === "smallest" ? "0" : "100", (v) => {
       const next = { smallest: cur.smallest, largest: cur.largest, [key]: v == null ? (key === "smallest" ? 0 : 100) : v };
       const bad = sizeRangeError(next.smallest, next.largest);
-      if (bad) { toast(bad, "danger"); return false; }
+      if (bad) { liveRefuse(bad); return false; }
       save({ ...stored, ...next });
-    });
+    }, { live: true });
     const isDim = isSizeDimension(s.marks.size);
     const vary = sizeVary(cur), zeroDefault = ZERO_BASED_TYPES.has(s.chartType), inZero = (cur.fromZero ?? zeroDefault) === true;
     const mode = fmtSelect("Sizes vary", VARY_CHOICES, vary, (v) => {
@@ -3228,9 +3234,9 @@ export function initDashboards() {
     });
     const endField = (label, key, value) => fmtNumber(label, value, "auto", (v) => {
       const r = sizeEndsEdit(stored, zeroDefault, key, v);
-      if (r.error) { toast(r.error, "danger"); return false; }
+      if (r.error) { liveRefuse(r.error); return false; }
       save(r.value);
-    });
+    }, { live: true });
     const start = endField("Start value", "start", stored.start), end = endField("End value", "end", stored.end);
     const reversed = fmtCheck("Reversed", cur.reversed, (v) => save({ ...stored, reversed: v }));
     const off = (field, why) => { const i = field.querySelector("input,select"); i.disabled = true; field.title = why; };
@@ -3338,7 +3344,8 @@ export function initDashboards() {
   }
 
   // A number field for the Format card: blank → null; a non-number toasts and keeps the old value.
-  function fmtNumber(labelText, value, placeholder, onChange) {
+  // `live` (Marks controls only, whose settings redraw from the cache): a value that parses is applied as it is typed, quietly — a half-typed one waits for the release (`change`), which refuses it as before.
+  function fmtNumber(labelText, value, placeholder, onChange, { live = false } = {}) {
     const wrap = el("label", "ws-fmt-field");
     if (labelText) wrap.append(el("span", "ws-fmt-label", labelText));
     const inp = el("input", "input ws-fmt-input ws-cf__num");
@@ -3346,12 +3353,17 @@ export function initDashboards() {
     inp.value = value == null ? "" : String(value);
     inp.placeholder = placeholder.charAt(0).toUpperCase() + placeholder.slice(1);
     if (!labelText) inp.setAttribute("aria-label", "Threshold");
+    let ticked = false; // a live tick applied something since this field was built: a refused release must put that back too, not only the text
+    const frames = live ? liveFrames((raw) => { const r = raw ? number(raw) : { ok: true, value: null }; if (r.ok) { onChange(r.value); ticked = true; } }) : null; // the input keeps its text whatever the tick does
+    if (live) inp.addEventListener("input", () => frames.push(inp.value.trim()));
+    const revert = () => { inp.value = value == null ? "" : String(value); if (ticked) { ticked = false; onChange(value ?? null); } }; // the stored value back in the field and, once a tick changed it, on the chart
     inp.addEventListener("change", () => {
+      frames?.cancel();
       const raw = inp.value.trim();
-      if (!raw) { if (onChange(null) === false) inp.value = value == null ? "" : String(value); return; }
+      if (!raw) { if (onChange(null) === false) revert(); return; }
       const r = number(raw);
-      if (!r.ok) { toast(r.error, "danger"); inp.value = value == null ? "" : String(value); return; }
-      if (onChange(r.value) === false) inp.value = value == null ? "" : String(value); // a refused value goes back to the stored one
+      if (!r.ok) { toast(r.error, "danger"); revert(); return; }
+      if (onChange(r.value) === false) revert(); // a refused value goes back to the stored one
     });
     wrap.append(inp);
     return wrap;
@@ -3481,8 +3493,12 @@ function fmtSwatches(labelText, options, current, onPick) {
   return wrap;
 }
 let swatchGroupSeq = 0;
+// Live apply (D174, Core/live.js): a Marks control being dragged or typed in repaints the chart on every tick, through the control's own onPick with isLive() true, so
+// commit() marks the change live and the worksheet view redraws the chart without rebuilding the flyout (a rebuild would drop the drag, the caret and the focus). The
+// release (`change`) commits for real, as before. A tick that is not valid yet (half-typed) is dropped without a word.
+const liveRefuse = (message) => { if (!isLive()) toast(message, "danger"); }; // a refusal says so on a real commit; mid-typing it is silent (the value is simply not applied yet)
 // A slider drawn as a progress bar with its value read out, for a setting with even steps. `stops` is [[value, readout]] ascending with one
-// step between them; the readout follows the thumb, the change is committed on release (a commit rebuilds the flyout).
+// step between them; the readout follows the thumb and the chart follows it live (`input`), the release commits (`change`; a commit rebuilds the flyout).
 function fmtMeter(labelText, stops, current, onPick) {
   const wrap = el("label", "ws-fmt-field ws-meter");
   const head = el("span", "ws-meter__head");
@@ -3498,8 +3514,9 @@ function fmtMeter(labelText, stops, current, onPick) {
     bar.setAttribute("aria-valuetext", text);
     bar.style.setProperty("--fill", `${((bar.value - first) / (last - first)) * 100}%`);
   };
-  bar.addEventListener("input", paint);
-  bar.addEventListener("change", () => onPick(bar.value));
+  const frames = liveFrames(onPick);
+  bar.addEventListener("input", () => { paint(); frames.push(bar.value); });
+  bar.addEventListener("change", () => { frames.cancel(); onPick(bar.value); });
   paint();
   wrap.append(head, bar);
   return wrap;
@@ -3539,10 +3556,16 @@ function labelFontControl(f, onPatch) {
   sizeIn.min = String(LIMITS.labelFontMin); sizeIn.max = String(LIMITS.labelFontMax); sizeIn.step = "1";
   sizeIn.placeholder = "Auto"; sizeIn.title = "Font size (px); empty keeps the automatic size"; sizeIn.setAttribute("aria-label", "Font size");
   sizeIn.value = cur.size == null ? "" : String(cur.size);
+  let sizeTicked = false; // a live tick applied a size: a refused release puts the kept size back on the chart too
+  const sizeFrames = liveFrames((raw) => { // the size follows the typing (and the spinner); one out of range waits for the release, which refuses it
+    if (cleanLabelFont({ ...cur, size: raw === "" ? null : Number(raw) }).ok) { onPatch({ size: raw === "" ? null : Number(raw) }); sizeTicked = true; }
+  });
+  sizeIn.addEventListener("input", () => sizeFrames.push(sizeIn.value.trim()));
   sizeIn.addEventListener("change", () => {
+    sizeFrames.cancel();
     const raw = sizeIn.value.trim();
     const r = cleanLabelFont({ ...cur, size: raw === "" ? null : Number(raw) });
-    if (!r.ok) { toast(r.error, "danger"); sizeIn.value = cur.size == null ? "" : String(cur.size); return; } // out of range is refused, never clamped
+    if (!r.ok) { toast(r.error, "danger"); sizeIn.value = cur.size == null ? "" : String(cur.size); if (sizeTicked) { sizeTicked = false; onPatch({ size: cur.size }); } return; } // out of range is refused, never clamped
     onPatch({ size: raw === "" ? null : Number(raw) });
   });
   const stepBtn = (name, glyph, delta, disabled) => {

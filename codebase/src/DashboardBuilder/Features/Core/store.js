@@ -363,12 +363,15 @@ export function duplicateWorksheet(id) {
   return { ok: true, tab };
 }
 
-/** Persist a worksheet's shelves + notify the view. */
-export function updateSheet(worksheetId, sheet) {
+/**
+ * Persist a worksheet's shelves + notify the view. `live` marks one tick of a drag or of typing in a Marks control: the sheet is stored and
+ * the chart redraws, but the worksheet view keeps the controls on screen as they are (a rebuild would drop the drag); the release commits for real.
+ */
+export function updateSheet(worksheetId, sheet, { live = false } = {}) {
   const tab = worksheetById(worksheetId);
   if (!tab) return;
   tab.sheet = sheet;
-  emit("worksheet:changed", { id: worksheetId });
+  emit("worksheet:changed", { id: worksheetId, live });
 }
 
 /** The id the next new widget gets ("w#N"); unique across the session. */
