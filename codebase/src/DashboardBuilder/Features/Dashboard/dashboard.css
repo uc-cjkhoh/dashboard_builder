@@ -859,18 +859,27 @@ body.is-resizing-y { cursor: ns-resize; user-select: none; }
 .ws-flyedit .btn:has(> .icon:only-child) { padding-inline: var(--s2); }
 /* The Tooltip tile's editor (tooltip-editor.js), laid out like Tableau's Edit Tooltip inside the Marks flyout: toolbar, one editor surface, preview, behaviour checkboxes, field formats. It is a
    .ws-flyedit like the other tiles', in a wider flyout (the toolbar and the text need it); each section is one .ws-flyedit__group. */
-.ws-toolfly--wide { width: min(480px, calc(100% - 16px)); }
-.ws-tipedit__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); } /* 8px between the groups, 4px inside one (.ws-tipedit__group) */
+.ws-toolfly--wide { width: min(calc(11 * var(--ctl-h) + 10 * var(--s2) + 2 * var(--s4) + 2px), calc(100% - 16px)); } /* the Tooltip toolbar's grid: 11 columns of one square button (--ctl-h) with 8px between, inside the group's 16px padding and the flyout's 1px border */
+.ws-tipedit__bar { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); align-items: center; gap: var(--s2); } /* a column is one square button; every control spans whole columns, so its width is n squares plus the n-1 gaps between them (40n - 8 px) and each row of 11 ends flush */
 .ws-toolfly .ws-tipedit :is(.ws-tipedit__sel, .ws-tipedit__mode, .ws-tipedit__fsel) { width: auto; max-width: 160px; } /* the toolbar's selects sit side by side: the flyout's own `select { width: 100% }` is for a label-over-control stack */
-.ws-toolfly .ws-tipedit .ws-tipedit__grow { flex: 1 1 auto; max-width: none; } /* Font and Colour lead the two toolbar rows: they take the spare width, so no row stops short on the right */
-.ws-tipedit__group { display: flex; gap: var(--s1); }
-.ws-tipedit__tog { padding: var(--s1) var(--s2); min-width: var(--ctl-h); }
+.ws-toolfly .ws-tipedit .ws-tipedit__bar > .ws-tipedit__sel { width: 100%; max-width: none; } /* inside the bar a select fills its columns */
+.ws-tipedit__bar > .ws-tipedit__s2 { grid-column: span 2; }
+.ws-tipedit__bar > .ws-tipedit__s3 { grid-column: span 3; }
+.ws-tipedit__bar > .ws-tipedit__s4 { grid-column: span 4; }
+.ws-tipedit__bar > .ws-tipedit__s6 { grid-column: span 6; } /* Font 6 + Size 2 + Text style 3 | Colour 4 + Alignment 3 + Insert 3 + Clear 1 */
+.ws-tipedit { container-type: inline-size; }
+@container (max-width: 463px) { /* a flyout narrowed by a small window (bar under 432px): 7 columns keep every square 32px or more, in three rows: Font 5 + Size 2 | Text style 3 + Colour 4 | Alignment 3 + Insert 3 + Clear 1 */
+  .ws-tipedit__bar { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .ws-tipedit__bar > .ws-tipedit__s6 { grid-column: span 5; }
+}
+.ws-tipedit__group { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s2); } /* three squares across three columns: the same 8px between them as between the bar's controls */
+.ws-tipedit__tog { padding: var(--s1) var(--s2); min-width: 0; width: 100%; } /* one column wide: a square (--ctl-h) */
 .ws-tipedit__tog[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }
 .ws-tipedit__tog--b { font-weight: 700; }
 .ws-tipedit__tog--i { font-style: italic; }
 .ws-tipedit__tog--u { text-decoration: underline; }
 .ws-tipedit__insert { position: relative; }
-.ws-tipedit__insertbtn { display: inline-flex; align-items: center; gap: var(--s1); }
+.ws-tipedit__insertbtn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); width: 100%; }
 .ws-tipedit__menu { max-height: 200px; max-width: min(320px, calc(100vw - 6 * var(--s4))); grid-template-columns: minmax(0, 1fr); overflow: hidden auto; } /* the shared .menu__list / .menu__item (core.css); only the size is its own: a chart can offer many fields, and a long field name ends in an ellipsis (its title has the whole name) */
 .ws-tipedit__menu .ws-tipedit__note { padding: var(--s2); } /* the empty note sits where an item's label would */
 .ws-tipedit__doc { position: relative; min-height: 120px; max-height: 240px; padding: var(--s2) var(--s4); overflow: auto; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface); color: var(--ink); font-size: var(--fs-body); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; } /* the text editor: a block per line, each drawn in its own format */

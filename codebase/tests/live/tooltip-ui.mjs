@@ -186,11 +186,15 @@ try {
     await waitFor(`${tdlg} !== null`, 'the editor in the flyout');
     must(await ev(`!!document.querySelector('#ws-toolfly .ws-flyedit.ws-tipedit') && !document.querySelector('dialog[open]') && !document.querySelector('#ws-toolfly .ws-tipedit__modal, #ws-toolfly .ws-addfield, #ws-toolfly textarea')`), 'a modal, a button or a slot is left');
     must(await ev(`document.getElementById('ws-toolfly').getBoundingClientRect().width > 400`), 'the Tooltip flyout is wider than the 320px of the other tiles');
-    { // every toolbar row ends flush with the bar's right edge (Font and Colour take each row's spare width): no gap on the right
-      const rows = await ev(`(() => { const bar = document.querySelector('#ws-toolfly .ws-tipedit__bar'), B = bar.getBoundingClientRect(), by = {};
-        for (const c of bar.children) { const r = c.getBoundingClientRect(); const k = Math.round(r.top); by[k] = Math.max(by[k] ?? 0, r.right); }
-        return Object.values(by).map((right) => Math.round(B.right - right)); })()`);
-      must(rows.length >= 2 && rows.every((gap) => Math.abs(gap) <= 1), 'each toolbar row ends at the bar\'s right edge: gaps ' + J(rows));
+    await settle(600); // the flyout's entrance animation scales it: measure once it has stopped
+    { // the toolbar is a grid of square-button columns: every control is n squares wide plus the n-1 gaps between them (40n - 8 px at 32px squares), and every row ends flush with the bar's right edge
+      const g = await ev(`(() => { const bar = document.querySelector('#ws-toolfly .ws-tipedit__bar'), B = bar.getBoundingClientRect(), cs = getComputedStyle(bar), gap = parseFloat(cs.columnGap), unit = parseFloat(getComputedStyle(document.querySelector('#ws-toolfly .ws-tipedit__tog')).height), by = {};
+        const items = [...bar.children].map((c) => { const r = c.getBoundingClientRect(); by[Math.round(r.top)] = Math.max(by[Math.round(r.top)] ?? 0, r.right); return (r.width + gap) / (unit + gap); });
+        const squares = [...bar.querySelectorAll('.ws-tipedit__tog')].map((t) => t.getBoundingClientRect().width / unit);
+        return { items, squares, unit, gap, rows: Object.values(by).map((right) => B.right - right) }; })()`);
+      must(g.items.every((n) => Math.abs(n - Math.round(n)) < 0.02), 'each toolbar control is a whole number of square buttons wide (with the gaps): ' + J(g.items));
+      must(g.squares.every((n) => Math.abs(n - 1) < 0.02), 'every toggle is one square: ' + J(g.squares));
+      must(g.rows.length >= 2 && g.rows.every((gap) => Math.abs(gap) <= 0.5), 'each toolbar row ends at the bar\'s right edge: ' + J(g.rows));
     }
     must(await ev(`document.activeElement.classList.contains('ws-tipedit__doc')`), 'the editor is not focused');
     must(await ev(`document.querySelector('.ws-tipedit__preview').textContent`) === 'Automatic tooltip', 'preview');

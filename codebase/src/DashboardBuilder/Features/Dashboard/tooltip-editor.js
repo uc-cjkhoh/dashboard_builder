@@ -62,10 +62,10 @@ export function createTooltipEditor({ state, commit, section }) {
   const size = select("Font size", [["", "Auto"], ...TIP_SIZES.map((s) => [String(s), `${s}px`])], (v) => patch({ size: v ? Number(v) : undefined }));
   const flag = (key, label, glyph, cls) => { const b = toggle(label, glyph, () => toggleFlag(key)); b.classList.add(cls); return b; };
   const bold = flag("bold", "Bold", "B", "ws-tipedit__tog--b"), italic = flag("italic", "Italic", "I", "ws-tipedit__tog--i"), underline = flag("underline", "Underline", "U", "ws-tipedit__tog--u");
-  font.classList.add("ws-tipedit__grow"); // the first control of each toolbar row takes the row's spare width, so the rows end flush with the text box below
+  font.classList.add("ws-tipedit__s6"); size.classList.add("ws-tipedit__s2"); // the toolbar is a grid of 11 square-button columns: each control spans whole columns (the rule is in dashboard.css)
   const styleGroup = el("div", "ws-tipedit__group"); styleGroup.setAttribute("role", "group"); styleGroup.setAttribute("aria-label", "Text style"); styleGroup.append(bold, italic, underline);
   const colour = select("Colour", [["", "Auto colour"], ...Object.keys(TIP_COLOURS).map((k) => [k, TIP_COLOUR_LABELS[k]])], (v) => patch({ color: v || undefined }));
-  colour.classList.add("ws-tipedit__grow");
+  colour.classList.add("ws-tipedit__s4");
   const aligns = ["left", "center", "right"].map((a) => { const b = toggle(`Align ${a}`, icon(`align-${a}`, { size: 16 }), () => patch({ align: a === "left" ? undefined : a })); b.dataset.align = a; return b; });
   const alignGroup = el("div", "ws-tipedit__group"); alignGroup.setAttribute("role", "group"); alignGroup.setAttribute("aria-label", "Alignment"); alignGroup.append(...aligns);
   // Insert ▾: the drawn chart's fields, read when the menu opens
@@ -76,6 +76,7 @@ export function createTooltipEditor({ state, commit, section }) {
   insertWrap.append(insertBtn, menu);
   const clear = el("button", "btn btn--ghost ws-tipedit__tog"); clear.type = "button"; clear.title = "Clear formatting"; clear.setAttribute("aria-label", "Clear formatting of the selected text"); clear.append(icon("clear-format", { size: 16 }));
   clear.addEventListener("click", () => { current(); const keys = collapsed() ? STYLE_KEYS : STYLE_KEYS.filter((k) => k !== "align"); patch(Object.fromEntries(keys.map((k) => [k, undefined]))); }); // alignment belongs to the line, so a highlight leaves it
+  styleGroup.classList.add("ws-tipedit__s3"); alignGroup.classList.add("ws-tipedit__s3"); insertWrap.classList.add("ws-tipedit__s3");
   bar.append(font, size, styleGroup, colour, alignGroup, insertWrap, clear);
 
   // --- the text editor -----------------------------------------------------------------------------------------------------------
