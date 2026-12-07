@@ -40,6 +40,7 @@ export const LIMITS = Object.freeze({
   labelFontMax: 72,  // largest label font size, px
   tooltipFormats: 24, // fields with their own tooltip number / date format (client-side only)
   tooltipLines: 12,  // lines a styled tooltip template covers (tooltip modal; client-side only)
+  tooltipRuns: 32,   // separately styled runs of characters on one tooltip line (client-side only)
   colourFields: 3,        // categorical fields the Colour slot holds (client-side only; each is one more group-by of the 12)
   memberColors: 100,      // coloured members per field (client-side only)
   memberColorFields: 20,  // fields with member colours per sheet

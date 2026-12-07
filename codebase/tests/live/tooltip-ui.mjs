@@ -246,7 +246,7 @@ try {
   await check('the surface is a text editor: Enter continues the format, Backspace joins lines, a selection over lines is replaced, undo and redo, paste is plain text', async () => {
     await openEditor();
     await focusLine(1);
-    await ev(`${tool('Clear formatting of the selected lines')}.click()`);
+    await ev(`${tool('Clear formatting of the selected text')}.click()`);
     must(await ev(`${lineEl(1)}.style.cssText === ''`), 'style cleared');
     await focusLine(0); await selectLine(0, true);
     await ev(`${tool('Bold')}.click()`);
@@ -311,6 +311,77 @@ try {
     must((await lineTexts()).join('|') === '', 'template cleared');
     must(!(await showTip()).includes('kept by Escape'), 'the chart is automatic again');
     await closeEditor();
+  });
+
+  await check('a highlight formats only the highlighted text (a style run); with no highlight the whole line is formatted; Align is always the line', async () => {
+    await openEditor();
+    const selectAll = () => ev(`(() => { const r = document.createRange(); r.selectNodeContents(${DOC}); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()`);
+    await setLine(0, ''); await b.sleep(80);
+    await ev(`${tool('Clear formatting of the selected text')}.click()`); await focusLine(0);
+    await b.type('hello world'); await b.sleep(80); await enter(); await b.type('second line'); await b.sleep(80);
+    must((await lineTexts()).join('|') === 'hello world|second line', 'two plain lines: ' + J(await lineTexts()));
+    const range = async (i, a, z) => { await rangeNow(i, a, z); await b.sleep(80); }; // `selectionchange` is queued: give the toolbar a beat to follow
+    const rangeNow = (i, a, z) => ev(`(() => { // a line with runs holds several text nodes: find the one each offset falls in
+      const d = ${lineEl(i)}, at = (off) => { const w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT); let left = off, t; while ((t = w.nextNode())) { if (left <= t.length) return [t, left]; left -= t.length; } };
+      const [sn, so] = at(${a}), [en, eo] = at(${z}), r = document.createRange(); r.setStart(sn, so); r.setEnd(en, eo); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()`);
+    const prevHtml = () => ev(`document.querySelector('.ws-tipedit__preview').innerHTML`);
+    await focusLine(0); await range(0, 6, 11);
+    { // a real press on the button (mousedown moves focus, as a user's click does): the highlight must not collapse to a caret on the way
+      const r = await ev(`(() => { const x = ${tool('Bold')}.getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; })()`);
+      await b.click(r.x, r.y); await b.sleep(80);
+    }
+    must(await ev(`getSelection().toString()`) === 'world', 'the highlight survives the format: ' + await ev(`getSelection().toString()`));
+    must(await ev(`${lineEl(0)}.style.fontWeight === ''`), 'the line itself is not bold');
+    must(await ev(`${lineEl(0)}.querySelectorAll('span').length === 1 && ${lineEl(0)}.querySelector('span').textContent === 'world' && ${lineEl(0)}.querySelector('span').style.fontWeight === '700'`), 'only "world" is bold');
+    must(await ev(`${tool('Bold')}.getAttribute('aria-pressed')`) === 'true', 'Bold shows pressed for the highlight');
+    let h = await prevHtml();
+    must(h.includes('hello <span style="font-weight:700">world</span>'), 'the preview draws the run: ' + h);
+    // a size on "hello" only; the toolbar shows the highlight's size, then mixed ("Auto") over both
+    await range(0, 0, 5); await setSel('Font size', '24');
+    must(await ev(`${tool('Font size')}.value`) === '24', 'the toolbar shows the highlight\'s size');
+    await range(0, 0, 11);
+    must(await ev(`${tool('Font size')}.value`) === '', 'mixed sizes read as Auto');
+    must(await ev(`${tool('Bold')}.getAttribute('aria-pressed')`) === 'false', 'Bold is not pressed when only part of the highlight is bold');
+    // Bold over the whole line: not all bold -> on; once all bold, the next click turns it off for the highlight only
+    await ev(`${tool('Bold')}.click()`);
+    must(await ev(`${lineEl(0)}.style.fontWeight === '700'`), 'bold over the whole line is the line\'s own style');
+    await range(0, 0, 5); await ev(`${tool('Bold')}.click()`);
+    h = await prevHtml();
+    must(h.includes('<span style="font-size:24px">hello</span><span style="font-weight:700"> world</span>'), 'bold went off for "hello" only: ' + h);
+    { // design review: the editor with styled runs and a highlight on screen, in every scheme, at the usual width and a narrow one
+      const { designProbe, formatProbe } = await import('./design-probe.mjs');
+      // runs of different sizes share a baseline and so differ in top and bottom by design (the user's own content, not the editor's layout): probed with sizes alike
+      await range(0, 0, 5); await setSel('Font size', ''); await range(0, 6, 11); await setSel('Colour', 'accent'); await range(0, 0, 5);
+      for (const [w, label] of [[1280, 'wide'], [700, 'narrow']]) {
+        await b.send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false }); await settle(400);
+        await shot(`tooltip-runs-${label}.png`);
+        const r = await designProbe(ev, '#ws-toolfly .ws-tipedit', { sleep: b.sleep });
+        if (r.findings.length) console.log(`tooltip editor with runs, ${label}\n` + formatProbe(r));
+        must(r.findings.length === 0, `tooltip editor with runs (${label}): ${r.findings.length} finding(s): ` + J(r.findings.map((x) => x.rule + ': ' + x.msg).slice(0, 4)));
+      }
+      await b.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }); await settle(400);
+      await range(0, 0, 5); await setSel('Font size', '24');
+    }
+    // Ctrl+B follows the same rule: every highlighted character bold -> off
+    await range(0, 5, 11); await press('b', 66, { modifiers: 2 }); await b.sleep(120);
+    must(!(await prevHtml()).includes('font-weight:700'), 'Ctrl+B over a bold highlight turned it off: ' + await prevHtml());
+    // no highlight: a caret formats the whole line (and the other line is untouched)
+    await range(0, 3, 3); await ev(`${tool('Underline')}.click()`);
+    h = await prevHtml();
+    must(/text-decoration:underline/.test(h) && !h.includes('second line</span>'), 'underline reaches the whole line: ' + h);
+    must(await ev(`${lineEl(1)}.style.cssText === '' && ${lineEl(1)}.children.length === 0`), 'the other line is untouched');
+    // alignment is a whole-line style even with a highlight
+    await range(0, 2, 4); await ev(`${tool('Align right')}.click()`);
+    must(await ev(`${lineEl(0)}.style.textAlign === 'right'`), 'a highlight still aligns the whole line');
+    // it commits and survives: the chart tooltip draws the run
+    await committed();
+    const html = await showTip();
+    must(html.includes('world') && html.includes('font-size:24px'), 'the chart tooltip carries the runs: ' + html);
+    await ev(`${DOC}.focus()`); await range(0, 0, 11);
+    await ev(`${tool('Clear formatting of the selected text')}.click()`);
+    must(await ev(`${lineEl(0)}.children.length === 0 && ${lineEl(0)}.style.fontWeight === ''`), 'clearing a highlight over the line leaves it plain');
+    await selectAll(); await backspace(); // leave the sheet as it was found
+    await committed(); await closeEditor();
   });
 
   await check('text over the limit and more than 12 lines are never committed (the error says why); closing with one reverts it; HTML stays escaped in the preview', async () => {

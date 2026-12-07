@@ -3,7 +3,8 @@
 // Tooltip card's fields, and Reset.
 // The editor is one contenteditable surface with a block per line, and the browser never edits it: every change (typing, Enter, paste, delete, cut, undo) arrives as a
 // `beforeinput`, is applied to the model (tooltip-style.js `replaceRange`: text plus one style per line) and the surface is drawn again from the model, so there is no HTML
-// to read back or to sanitise. The toolbar formats the lines the selection touches, not a run of characters.
+// to read back or to sanitise. The toolbar formats the highlighted characters when there is a highlight (a style run inside the line), and the whole line the caret is in when there is
+// none; alignment is always a whole-line style.
 // It commits live, like every flyout: the text group (text, styles, field formats) a moment after typing stops, on leaving the editor, and on close (`flush`); the behaviour
 // checkboxes, a field format and a card-field removal at once. An invalid draft is never committed (the error line says why; closing with one reverts it, with a toast).
 // A commit re-renders the worksheet, which rebuilds the flyout: this editor is built once per sheet and its nodes are kept in place (dashboards.js `tooltipFly`), so the caret,
@@ -15,7 +16,7 @@ import { LIMITS } from "../Core/validate.js";
 import { tooltipHtml, parseTooltip } from "./tooltip-model.js";
 import { TIP_NUMBER_FORMATS, TIP_DATE_FORMATS, checkTooltipFormats, pruneFormats, looksDate, sampleLookup } from "./tooltip-formats.js";
 import { MAX_DECIMALS } from "../Core/sheet-schema.js";
-import { TIP_SIZES, TIP_COLOURS, TIP_COLOUR_LABELS, TIP_FONTS, lineStyleCss, toLines, fromLines, moveLine, replaceRange, patchLines, orderRange, wordStart, wordEnd } from "./tooltip-style.js";
+import { TIP_SIZES, TIP_COLOURS, TIP_COLOUR_LABELS, TIP_FONTS, lineStyleCss, toLines, fromLines, moveLine, replaceRange, retext, patchRange, selectionProps, orderRange, wordStart, wordEnd } from "./tooltip-style.js";
 import { tooltipControlSpecs, withTooltipSetting } from "./tooltip-behaviour-model.js";
 
 let seq = 0;
@@ -46,7 +47,7 @@ export function createTooltipEditor({ state, commit, section }) {
   const root = el("div", "ws-flyedit ws-tipedit");
 
   // --- toolbar ---------------------------------------------------------------------------------------------------------------
-  const bar = el("div", "ws-tipedit__bar"); bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "Format the selected lines");
+  const bar = el("div", "ws-tipedit__bar"); bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "Format the selected text");
   const select = (label, options, onChange) => {
     const s = el("select", "input ws-tipedit__sel"); s.setAttribute("aria-label", label);
     for (const [v, t] of options) s.append(new Option(t, v));
@@ -71,8 +72,8 @@ export function createTooltipEditor({ state, commit, section }) {
   insertBtn.append(el("span", null, "Insert"), icon("chevron", { size: 16 })); insertBtn.setAttribute("aria-haspopup", "menu"); insertBtn.setAttribute("aria-expanded", "false");
   const menu = el("div", "menu__list menu__list--start ws-tipedit__menu"); menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Insert a field"); menu.hidden = true;
   insertWrap.append(insertBtn, menu);
-  const clear = el("button", "btn btn--ghost ws-tipedit__tog"); clear.type = "button"; clear.title = "Clear formatting"; clear.setAttribute("aria-label", "Clear formatting of the selected lines"); clear.append(icon("clear-format", { size: 16 }));
-  clear.addEventListener("click", () => patch(Object.fromEntries(STYLE_KEYS.map((k) => [k, undefined]))));
+  const clear = el("button", "btn btn--ghost ws-tipedit__tog"); clear.type = "button"; clear.title = "Clear formatting"; clear.setAttribute("aria-label", "Clear formatting of the selected text"); clear.append(icon("clear-format", { size: 16 }));
+  clear.addEventListener("click", () => { current(); const keys = collapsed() ? STYLE_KEYS : STYLE_KEYS.filter((k) => k !== "align"); patch(Object.fromEntries(keys.map((k) => [k, undefined]))); }); // alignment belongs to the line, so a highlight leaves it
   bar.append(font, size, styleGroup, colour, alignGroup, insertWrap, clear);
 
   // --- the text editor -----------------------------------------------------------------------------------------------------------
@@ -106,13 +107,19 @@ export function createTooltipEditor({ state, commit, section }) {
   const sample = () => sampleLookup(fields(), checkTooltipFormats(formats).value, curFormat());
   const totalLen = () => lines.map((l) => l.text).join("\n").length;
   const lineEls = () => [...doc.children];
-  const lineEl = (l, i) => { // a block per line, drawn in its own format (whitelisted values only); an empty one holds a <br> so it keeps its height
+  const lineEl = (l, i) => { // a block per line, drawn in its own format (whitelisted values only), its runs as spans; an empty one holds a <br> so it keeps its height
     const d = el("div"); d.dataset.line = String(i); d.style.cssText = lineStyleCss(l);
-    if (l.text) d.textContent = l.text; else d.append(document.createElement("br"));
+    if (!l.text) d.append(document.createElement("br"));
+    else if (!l.runs?.length) d.textContent = l.text;
+    else {
+      let at = 0;
+      const plain = (to) => { if (to > at) d.append(document.createTextNode(l.text.slice(at, to))); };
+      for (const r of l.runs) { plain(r.from); const sp = el("span", null, l.text.slice(r.from, r.to)); sp.style.cssText = lineStyleCss(r); d.append(sp); at = r.to; }
+      plain(l.text.length);
+    }
     return d;
   };
   const render = () => { doc.replaceChildren(...lines.map(lineEl)); afterChange(); };
-  const styleAll = () => { lineEls().forEach((d, i) => { if (lines[i]) d.style.cssText = lineStyleCss(lines[i]); }); afterChange(); };
   const afterChange = () => { doc.toggleAttribute("data-empty", lines.length === 1 && !lines[0].text); syncBar(); refresh(); schedule(); };
 
   // positions: a DOM point -> { line, off }, and back
@@ -130,7 +137,14 @@ export function createTooltipEditor({ state, commit, section }) {
     const a = posOf(s.anchorNode, s.anchorOffset), z = posOf(s.focusNode, s.focusOffset);
     return a && z ? (() => { const o = orderRange(a, z); return { start: o.a, end: o.z }; })() : null;
   };
-  const domPoint = ({ line, off }) => { const d = lineEls()[Math.min(line, lines.length - 1)], t = d?.firstChild; return t && t.nodeType === 3 ? [t, Math.min(off, t.length)] : [d, 0]; };
+  const domPoint = ({ line, off }) => { // the text node an offset falls in (a line with runs has several)
+    const d = lineEls()[Math.min(line, lines.length - 1)];
+    if (!d) return [doc, 0];
+    const w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+    let left = off, last = null;
+    for (let t = w.nextNode(); t; t = w.nextNode()) { last = t; if (left <= t.length) return [t, left]; left -= t.length; }
+    return last ? [last, last.length] : [d, 0];
+  };
   const setSel = (start, endPos = start, focus = true) => {
     sel = { start, end: endPos };
     if (!doc.isConnected) return;
@@ -146,15 +160,17 @@ export function createTooltipEditor({ state, commit, section }) {
   const restore = (from, to) => { if (!from.length) return; to.push({ lines, sel }); ({ lines, sel } = from.pop()); render(); setSel(sel.start, sel.end); };
   const edit = (a, z, text) => { push(); const r = replaceRange(lines, a, z, text); lines = r.lines; render(); setSel(r.caret); };
   const current = () => { const s = readSel(); if (s) sel = s; return sel; } // the selection as it is now: `selectionchange` is queued, so the saved one can trail a click or key that came just before
-  const patch = (p) => { current(); push(); lines = patchLines(lines, sel.start.line, sel.end.line, p); styleAll(); setSel(sel.start, sel.end); };
-  const toggleFlag = (key) => patch({ [key]: lines[current().start.line][key] ? undefined : true });
+  const collapsed = () => sel.start.line === sel.end.line && sel.start.off === sel.end.off;
+  const patch = (p) => { current(); push(); lines = patchRange(lines, sel.start, sel.end, p); render(); setSel(sel.start, sel.end); }; // the highlighted characters, or the whole line without a highlight
+  const toggleFlag = (key) => { current(); patch({ [key]: selectionProps(lines, sel.start, sel.end)[key] ? undefined : true }); }; // on unless every highlighted character already has it
 
   const syncBar = () => {
-    const l = lines[Math.min(sel.start.line, lines.length - 1)] ?? { text: "" };
-    font.value = l.font ?? ""; size.value = l.size ? String(l.size) : ""; colour.value = l.color ?? "";
-    for (const [b, k] of [[bold, "bold"], [italic, "italic"], [underline, "underline"]]) b.setAttribute("aria-pressed", String(!!l[k]));
+    const pos = ({ line, off }) => { const i = Math.min(line, lines.length - 1); return { line: i, off: Math.min(off, lines[i].text.length) }; }; // the saved selection can trail an edit that shortened the text
+    const l = lines[pos(sel.start).line], p = selectionProps(lines, pos(sel.start), pos(sel.end));
+    font.value = p.font ?? ""; size.value = p.size ? String(p.size) : ""; colour.value = p.color ?? "";
+    for (const [b, k] of [[bold, "bold"], [italic, "italic"], [underline, "underline"]]) b.setAttribute("aria-pressed", String(!!p[k]));
     for (const b of aligns) b.setAttribute("aria-pressed", String(b.dataset.align === (l.align ?? "left")));
-    clear.disabled = !lines.slice(sel.start.line, sel.end.line + 1).some((x) => STYLE_KEYS.some((k) => x[k] != null));
+    clear.disabled = !lines.slice(sel.start.line, sel.end.line + 1).some((x) => x.runs?.length || STYLE_KEYS.some((k) => x[k] != null));
   };
   const refresh = () => {
     const { text: t, style: st } = fromLines(lines);
@@ -195,8 +211,8 @@ export function createTooltipEditor({ state, commit, section }) {
   const readDom = () => {
     const divs = lineEls();
     lines = divs.length === lines.length
-      ? lines.map((l, i) => ({ ...l, text: divs[i].textContent }))
-      : divs.map((d, i) => ({ ...(lines[Math.min(i, lines.length - 1)]), text: d.textContent })); // a structure the browser changed: its blocks are the lines, the styles follow by index
+      ? lines.map((l, i) => retext(l, divs[i].textContent))
+      : divs.map((d, i) => retext(lines[Math.min(i, lines.length - 1)], d.textContent)); // a structure the browser changed: its blocks are the lines, the styles follow by index
     if (!lines.length) lines = [{ text: "" }];
     const s = readSel(); if (s) sel = s;
     afterChange();

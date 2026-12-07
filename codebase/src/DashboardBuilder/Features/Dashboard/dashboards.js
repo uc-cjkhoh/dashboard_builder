@@ -2645,7 +2645,7 @@ export function initDashboards() {
     const same = (a, z) => JSON.stringify(a ?? null) === JSON.stringify(z ?? null);
     let changed = false;
     if ("text" in p) {
-      const t = checkTooltipText(p.text), st = checkTooltipStyle(p.style), fm = checkTooltipFormats(p.formats);
+      const t = checkTooltipText(p.text), st = checkTooltipStyle(p.style, t.value ?? undefined), fm = checkTooltipFormats(p.formats);
       if (!t.ok || !st.ok || !fm.ok) return;
       const nextStyle = t.value ? st.value : null, nextFormats = t.value ? fm.value : null;
       if (!(t.value === (s.tooltipText ?? null) && same(nextStyle, s.tooltipStyle) && same(nextFormats, s.tooltipFormats))) {

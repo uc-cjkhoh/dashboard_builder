@@ -217,7 +217,7 @@ try {
       mode: !!d.querySelector('.ws-tipedit__mode'),
       preview: d.querySelector('.ws-tipedit__preview').textContent,
       reset: d.querySelector('.ws-tipedit__reset').textContent }; })()`);
-    for (const l of ['Font', 'Font size', 'Bold', 'Italic', 'Underline', 'Colour', 'Align left', 'Align center', 'Align right', 'Clear formatting of the selected lines']) must(r.bar.includes(l), `toolbar lacks ${l}: ${J(r.bar)}`);
+    for (const l of ['Font', 'Font size', 'Bold', 'Italic', 'Underline', 'Colour', 'Align left', 'Align center', 'Align right', 'Clear formatting of the selected text']) must(r.bar.includes(l), `toolbar lacks ${l}: ${J(r.bar)}`);
     must(r.bar.includes('Insert'), 'toolbar lacks Insert');
     must(J(r.checks) === '["Show tooltips","Include command buttons"]', 'checkboxes ' + J(r.checks));
     must(r.mode, 'the mode select beside Show tooltips');

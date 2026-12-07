@@ -493,7 +493,7 @@ export function sanitizeSheet(saved, where, issues) {
     if (!r.ok) issues.push(`${where}: the tooltip text was invalid — reset.`);
   }
   { // tooltip modal line styles: dropped (with an issue) when invalid, and meaningless without a template
-    const r = checkTooltipStyle(s.tooltipStyle);
+    const r = checkTooltipStyle(s.tooltipStyle, sheet.tooltipText ?? undefined);
     if (r.ok && sheet.tooltipText && r.value) sheet.tooltipStyle = r.value;
     if (!r.ok) issues.push(`${where}: the tooltip style was invalid — reset.`);
   }
