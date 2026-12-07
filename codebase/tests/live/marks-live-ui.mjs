@@ -115,6 +115,22 @@ try {
     must(queries.length === q0, 'no query after the release either');
   });
 
+  await check('The chart keeps its size and place on every tick (no jump: the status line and notice stay put while a cached redraw draws)', async () => {
+    // The old jump lasted exactly the frame after a tick, so the tick and the sample happen in one page-side step (a round trip to the browser would miss it).
+    const sampled = (v) => ev(`new Promise((done) => {
+      const rect = () => { const r = document.querySelector('#ws-chart .ws-chart-canvas').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((n) => Math.round(n)); };
+      const before = rect();
+      const r = ${fmtField('Opacity')}.querySelector('input[type=range]'); r.value = ${J(v)}; r.dispatchEvent(new Event('input', { bubbles: true }));
+      requestAnimationFrame(() => done({ before, after: rect() })); // the frame that draws the coalesced tick: queued after the tick's own frame callback, so it runs right after the draw
+    })`);
+    for (const v of ['85', '65', '50']) {
+      const { before, after } = await sampled(v);
+      must(J(before) === J(after), `at ${v}: chart ${J(before)} -> ${J(after)}`);
+    }
+    must(await ev(`!document.getElementById('ws-statusbar').hidden`), 'the status line is still on screen');
+    await release('Opacity'); await settle(300);
+  });
+
   await check('Border thickness: live while dragged too', async () => {
     const before = await ev(`${inst}.getOption().series[0].itemStyle.borderWidth ?? 0`);
     await tick('Border thickness', '2'); await frame();

@@ -60,7 +60,9 @@ export function createWorksheetView(container, getContext, options = {}) {
   const mode = options.interactive ?? true; // true | "select" | false
   const interactive = mode === true;
   const draw = options.draw ?? renderWorksheet;
-  const statusBar = interactive ? options.statusBar ?? (() => {}) : () => {};
+  let chromeEpoch = 0; // bumped by every write to the status line or the notice: run() clears them one task late, and only if nothing wrote them meanwhile
+  const hostStatusBar = interactive ? options.statusBar ?? (() => {}) : () => {};
+  const statusBar = (sheet, result) => { chromeEpoch += 1; hostStatusBar(sheet, result); };
   const hostNotice = (sheet) => options.notices?.(sheet) ?? null;
   let cross = null;   // the dashboard selection this run obeys (options.cross() read when a run begins)
   let crossSig = null; // what that selection made the view show — sync() compares against it
@@ -95,6 +97,7 @@ export function createWorksheetView(container, getContext, options = {}) {
   let freshNext = false; // the next query skips the server's result cache (Refresh)
 
   const setNotice = (noticeEl, text) => {
+    chromeEpoch += 1;
     if (!noticeEl) return;
     noticeEl.replaceChildren(...(text ? [icon("info", { size: 14 }), el("span", null, text)] : []));
     toggle(noticeEl, Boolean(text));
@@ -178,7 +181,11 @@ export function createWorksheetView(container, getContext, options = {}) {
     const ticket = gate.begin(); // aborts any in-flight query for the previous state
     disposeChart(container); // tear down any live ECharts instance before we repaint
     container.onscroll = null; // only the Table view loads on scroll (runTable sets it)
-    statusBar(null, null);
+    // The status line and the notice are cleared one task late, not here: a run that is answered from the cache draws before the task ends and writes them again, so they
+    // never leave the layout while the chart is drawn (hiding them and showing them again made the chart draw 33px too tall and then shrink: a jump on every live tick).
+    // A run that waits for the network, or ends in a hint or a warning, still clears them, at once as the eye goes.
+    const chromeAt = chromeEpoch;
+    setTimeout(() => { if (chromeEpoch === chromeAt && ticket.isCurrent()) { statusBar(null, null); setNotice(c.noticeEl, filterNote); } }, 0);
     const { sheet: s, missing } = pruneMissing(dash.sheet, c.plan.entities); // a pill whose column is gone is marked on the shelf and left out here
     const missingNote = missing.length ? missing.map(missingMessage).join(" ") : null;
     applyBackground(s);
@@ -189,7 +196,6 @@ export function createWorksheetView(container, getContext, options = {}) {
     const statChart = STAT_SINGLE_TABLE.has(s.chartType);
     const havingNote = statChart ? ((s.columns ?? []).concat(s.rows ?? []).some((f) => f.having) ? "Measure filters don't apply to this chart." : null) : havingNotice(planMeasures(s).filter((e) => e.role === "shelf").map((e) => ({ label: measureName(e.field, c.plan), having: e.field.having })), planDims(s).keyOrder.map((f) => c.plan.nameOf(f)));
     const filterNote = joinNotices(invalidFilterNotice(s), conflictNotice(s.filters), crossNote, havingNote, missingNote);
-    setNotice(c.noticeEl, filterNote);
     const heldOut = heldOutProblem(involvedOf(c, s), c.plan.entities, c.plan.relationships); // a table with no relationship stays out of every view
     if (heldOut) { container.replaceChildren(warn(heldOut)); return; }
     // Box plot: its own quantile endpoint over the worksheet's joins, filters and calculations.
