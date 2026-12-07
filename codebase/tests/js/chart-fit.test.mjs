@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chartFit, slotFor, FIT, labelLadder, wrapLabel, fitLabel, valueSplitNumber } from "../../src/DashboardBuilder/Features/Dashboard/chart-fit.js";
+import { chartFit, slotFor, FIT, labelLadder, uprightLabelCap, valueSplitNumber } from "../../src/DashboardBuilder/Features/Dashboard/chart-fit.js";
 
 const cats = (n, name = "c") => Array.from({ length: n }, (_, i) => `${name}${i}`);
 const letters = (n) => Array.from({ length: n }, (_, i) => String.fromCharCode(97 + (i % 26))); // one letter: fits the 28px slot, so the slot is the base one
@@ -25,21 +25,24 @@ test("horizontal bars: the slots run down the left axis instead", () => {
   assert.equal(f.minWidth, 0);
   assert.equal(f.minHeight, 50 * FIT.rowSlot + FIT.gutter);
 });
-test("labels stay level when they fit side by side, and get a wider slot when they don't (never turned)", () => {
+test("labels stay level when they fit side by side, and turn upright (90°) when they don't, never squeezed", () => {
   assert.equal(chartFit({ type: "bar", categories: cats(5), series: [{}] }, 900).rotate, 0);
-  assert.equal(chartFit({ type: "bar", categories: cats(50, "Customer number "), series: [{}] }, 700).rotate, 0); // too wide for a 28px slot: the slot widens (see the ladder tests below), nothing turns
+  const long = chartFit({ type: "bar", categories: cats(50, "Customer number "), series: [{}] }, 700);
+  assert.equal(long.rotate, 90); // too wide for a 28px slot: turned upright, the slot stays
+  assert.equal(long.per, FIT.slot);
+  assert.equal(long.minWidth, 50 * FIT.slot + FIT.gutter); // no widening
 });
 test("a wider pane can level labels again", () => {
   const spec = { type: "line", categories: cats(8, "Region name "), series: [{}] };
-  assert.equal(chartFit(spec, 500).rotate, 0);
-  assert.equal(chartFit(spec, 500).wrap, true);   // two lines in a widened slot
-  assert.equal(chartFit(spec, 1600).wrap, undefined); // a wide pane: one line
+  assert.equal(chartFit(spec, 500).rotate, 90);
+  assert.equal(chartFit(spec, 1600).rotate, 0); // a wide pane: one line
 });
-test("Fit width judges the labels against the shared pane width, so crowded labels turn upright", () => {
+test("Fit width judges the labels against the shared pane width: crowded labels turn, and thin out when even upright they touch", () => {
   const spec = { type: "bar", categories: Array.from({ length: 40 }, (_, i) => `c${i % 10}`), series: [{}] };
   assert.equal(chartFit(spec, 700).rotate, 0); // standard: each category keeps its slot, the pane scrolls
-  assert.equal(chartFit(spec, 700, 0, true).rotate, 0);   // fitted: 40 categories in 700px cannot widen,
-  assert.equal(chartFit(spec, 700, 0, true).thin, true);  // so the labels that would overlap are thinned out
+  const fitted = chartFit(spec, 700, 0, true); // fitted: 40 categories in 700px, 15px each
+  assert.equal(fitted.rotate, 90);
+  assert.equal(fitted.thin, true); // under one label line of room: the labels that would overlap are hidden
   assert.equal(chartFit(spec, 1800, 0, true).rotate, 0); // a wide pane levels them again
 });
 test("combo stays vertical even when the shelves say horizontal", () => {
@@ -56,11 +59,10 @@ test("a date axis is sized from its shortened labels (no needless upright turn)"
   const { chartFit } = await import("../../src/DashboardBuilder/Features/Dashboard/chart-fit.js");
   const cats = Array.from({ length: 10 }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")} 00:00:00`);
   const base = { type: "bar", categories: cats, series: [{ name: "v", data: cats.map(() => 1) }] };
-  const raw = chartFit(base, 1200); // not a date axis (no dateLabels): the ladder wraps "date time" onto two lines instead of turning it
-  assert.equal(raw.rotate, 0);
-  assert.equal(raw.wrap, true);
+  const raw = chartFit(base, 1200); // not a date axis (no dateLabels): the ladder judges the full text, which does not fit one line, so it turns
+  assert.equal(raw.rotate, 90);
   assert.equal(chartFit({ ...base, dateLabels: "all" }, 1200).rotate, 0);
-  assert.equal(chartFit({ ...base, dateLabels: "all" }, 1200).wrap, undefined); // a date axis keeps its own thinning, no wrap
+  assert.equal(chartFit({ ...base, dateLabels: "all" }, 1200).thin, undefined); // a date axis keeps its own thinning
 });
 
 import { rotatedLabelCap } from "../../src/DashboardBuilder/Features/Dashboard/chart-fit.js";
@@ -72,68 +74,55 @@ test("rotatedLabelCap: upright bottom labels never take more than ~40% of a shor
   assert.equal(rotatedLabelCap(0), 160); // unknown height: the usual cap
 });
 
-// ---- the label ladder: one line, two lines, a wider slot, then two lines with an ellipsis. Nothing is ever turned. ----
+test("uprightLabelCap: a ladder's upright label may take half of a short pane, within 48..labelMax", () => {
+  assert.equal(uprightLabelCap(600), 160);
+  assert.equal(uprightLabelCap(300), 150);
+  assert.equal(uprightLabelCap(134), 67);
+  assert.equal(uprightLabelCap(40), 48);
+  assert.equal(uprightLabelCap(0), 160); // unknown height: the usual cap
+});
+
+// ---- the label ladder: one line when every label fits, else every label turned upright (90°). Nothing is wrapped, widened for or cut short. ----
 const est = (t) => t.length * 8; // 8px a character, so the numbers below are easy to follow
-test("labelLadder rung 1: every label fits on one line beside its neighbour", () => {
-  assert.deepEqual(labelLadder(["Alpha", "Beta"], 60, est), { wrap: false, slot: 60, thin: false }); // 40px + 8 gap <= 60
+test("labelLadder: every label fits on one line beside its neighbour, so they stay level", () => {
+  assert.deepEqual(labelLadder(["Alpha", "Beta"], 60, est), { rotate: 0, slot: 60, thin: false }); // 40px + 8 gap <= 60
 });
-test("labelLadder: a label up to 2px wider than its room still counts as fitting (a fraction of a pixel is not a reason to scroll)", () => {
+test("labelLadder: a label up to 2px wider than its room still counts as fitting (a fraction of a pixel is not a reason to turn)", () => {
   assert.equal(FIT.labelSlack, 2);
-  assert.deepEqual(labelLadder(["Shop"], 41, est), { wrap: false, slot: 41, thin: false }); // 32px label, 33px of room: fits
-  assert.deepEqual(labelLadder(["Shops"], 41, est), { wrap: false, slot: 48, thin: false }); // 40px label, 33 + 2 = 35 of room: not a fit, and one word cannot wrap, so the slot widens to 48
+  assert.deepEqual(labelLadder(["Shop"], 41, est), { rotate: 0, slot: 41, thin: false }); // 32px label, 33px of room: fits
+  assert.deepEqual(labelLadder(["Shops"], 41, est), { rotate: 90, slot: 41, thin: false }); // 40px label, 33 + 2 = 35 of room: turned, the slot stays
 });
-test("labelLadder rung 2: labels that don't fit but have spaces wrap onto two lines", () => {
-  assert.deepEqual(labelLadder(["North Region", "South Region"], 60, est), { wrap: true, slot: 60, thin: false }); // "North" / "Region" = 48px + 8 <= 60
+test("labelLadder: one label too wide turns them all; spaces do not wrap, the slot never widens", () => {
+  assert.deepEqual(labelLadder(["North Region", "Central Region"], 60, est), { rotate: 90, slot: 60, thin: false });
+  assert.deepEqual(labelLadder(["x".repeat(30)], 40, est), { rotate: 90, slot: 40, thin: false });
 });
-test("labelLadder rung 3: otherwise the slot widens just enough for two lines (or one, for a single word)", () => {
-  assert.deepEqual(labelLadder(["North Region", "Central Region"], 40, est), { wrap: true, slot: 64, thin: false }); // "Central" / "Region" = 56px + 8
-  assert.deepEqual(labelLadder(["Alpha", "Beta"], 20, est), { wrap: false, slot: 48, thin: false });                  // one word: 40px + 8, and it then fits on one line
+test("labelLadder: a label is judged at most FIT.labelMax wide (a longer one is cut anyway)", () => {
+  assert.equal(labelLadder(["x".repeat(100)], 200, est).rotate, 0); // 800px, capped to 160: fits 200 - 8 + 2
+  assert.equal(labelLadder(["x".repeat(100)], 150, est).rotate, 90);
 });
-test("labelLadder: the slot never widens past FIT.slotMax (112px); a longer label is cut with an ellipsis", () => {
-  assert.equal(FIT.slotMax, 112);
-  assert.deepEqual(labelLadder(["x".repeat(30)], 20, est), { wrap: true, slot: 112, thin: false });
-  assert.deepEqual(labelLadder(["Enterprise customers and partners"], 20, est), { wrap: true, slot: 112, thin: false });
+test("labelLadder: upright labels need a line's height, so only a slot under that thins out the labels that overlap", () => {
+  assert.equal(FIT.lineH, 18);
+  assert.deepEqual(labelLadder(["Alpha", "Beta"], 24, est), { rotate: 90, slot: 24, thin: false }); // 24 - 8 + 2 = 18: one line fits
+  assert.deepEqual(labelLadder(["Alpha", "Beta"], 23, est), { rotate: 90, slot: 23, thin: true });
 });
-test("labelLadder: a slot never shrinks below the room the pane already gives", () => {
-  assert.equal(labelLadder(["Enterprise customers"], 150, est).slot, 150); // one line fits at 150: nothing to widen
-  assert.equal(labelLadder(["Enterprise customers and partners"], 130, est).slot, 130); // wider than the cap already, and the label is cut
-});
-test("labelLadder: when the pane cannot grow (Fit width) the slot stays, labels wrap and are cut, and a slot too small for 3 letters thins out the labels", () => {
-  assert.deepEqual(labelLadder(["North Region", "Central Region"], 50, est, { grow: false }), { wrap: true, slot: 50, thin: false }); // 42px of room: "Central" is cut
-  assert.deepEqual(labelLadder(["c1", "c2", "c3"], 15, est, { grow: false }), { wrap: false, slot: 15, thin: true }); // 7px of room: no label would read
-});
-test("wrapLabel: the best two-line split, or null when two lines are not enough", () => {
-  assert.equal(wrapLabel("Small business accounts", 150, est), "Small business\naccounts"); // 112 / 64
-  assert.equal(wrapLabel("Alpha", 100, est), "Alpha");                                      // fits already: untouched
-  assert.equal(wrapLabel("Enterprise", 60, est), null);                                      // no space to break at
-  assert.equal(wrapLabel("a very long label indeed", 60, est), null);                        // two lines would still be too wide
-});
-test("fitLabel: the text on one or two lines, the last cut with an ellipsis to fit", () => {
-  assert.equal(fitLabel("Small business accounts", 150, est), "Small business\naccounts");
-  assert.equal(fitLabel("Alpha", 100, est), "Alpha");
-  assert.equal(fitLabel("Enterprise customers and partners", 100, est), "Enterprise\ncustomers a…"); // line 1 filled, the rest cut at 100px
-  assert.equal(fitLabel("Enterprise", 60, est), "Enterp…");                                           // one word too wide: cut
-  assert.equal(fitLabel("Enterprise customers", 10, est), "…");                                       // nothing fits but the mark
-});
-test("chartFit: the ladder reaches the cartesian family and widens the pane's minimum width; other chart types keep their 0 / 90 rule", () => {
+test("chartFit: the ladder reaches the cartesian family; the other chart types keep their 0 / 90 rule", () => {
   const long = { type: "bar", categories: ["North Region", "Central Region", "East Region", "West Region"], series: [{}] };
   const f = chartFit(long, 200, 0, false, est); // a 200px pane: 26px a category by the base slot
-  assert.equal(f.rotate, 0);
-  assert.equal(f.wrap, true);
-  assert.equal(f.per, 64);                                   // the slot widened to fit "Central" / "Region"
-  assert.equal(f.minWidth, 4 * 64 + FIT.gutter);             // and the pane scrolls instead of squeezing
-  const fitted = chartFit(long, 330, 0, true, est);          // Fit width: 58px a category, no widening
+  assert.equal(f.rotate, 90);
+  assert.equal(f.per, FIT.slot);                              // the slot stays: upright labels need a line, not a width
+  assert.equal(f.minWidth, 4 * FIT.slot + FIT.gutter);
+  const fitted = chartFit(long, 330, 0, true, est);          // Fit width: 58px a category
+  assert.equal(fitted.rotate, 90);                           // "Central Region" is 112px: not on one line in 58
   assert.equal(fitted.per, 58.5);
-  assert.equal(fitted.minWidth, 4 * FIT.slot + FIT.gutter); // no widening (applyFitMode then drops the minimum)
   const water = chartFit({ type: "waterfall", categories: ["North Region", "South Region", "East Region", "West Region"] }, 330, 0, true, est);
-  assert.equal(water.rotate, 90); // waterfall keeps the upright rule and its 12px estimate
-  assert.equal(water.wrap, undefined);
+  assert.equal(water.rotate, 90); // waterfall keeps its own rule and its 12px estimate
+  assert.equal(water.per, undefined);
 });
 test("chartFit: nested outer rows are judged on the inner labels, which then take the ladder", () => {
   const tuples = [["EMEA", "North Region"], ["EMEA", "South Region"], ["APAC", "North Region"], ["APAC", "South Region"]];
   const f = chartFit({ type: "bar", categories: tuples.map((t) => t.join(" / ")), categoryTuples: tuples, series: [{}] }, 1000, 0, true, est);
   assert.ok(f.nest);
-  assert.equal(f.wrap, undefined); // 12 chars x 8 = 96 + 8 <= (1000 - 96) / 4 = 226: one line
+  assert.equal(f.rotate, 0); // 12 chars x 8 = 96 + 8 <= (1000 - 96) / 4 = 226: one line
 });
 
 test("valueSplitNumber: about one tick per 32px of plot height, never more than ECharts' default 5, never fewer than 2", () => {

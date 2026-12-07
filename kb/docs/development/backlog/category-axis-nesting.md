@@ -8,17 +8,17 @@ Design for the worksheet chart's category axis. Not built. Backlog entry: [chart
 ## Build status
 
 - Built (current behaviour in [worksheet-charts.md § Category axes and sizing](../../concepts/worksheet/worksheet-charts.md#category-axes-and-sizing)): the nested axis on vertical bar, stacked, line, area and combo charts, with the nest-or-join rule measured at 14 px, outer rows as `graphic` elements, redraw on resize, and the key tuples carried from both join sites.
-- Not built: horizontal bars, a date axis as the inner level, the zoom window past 1,000 categories, the sort scope. The level-label ladder (one line, two lines, a wider slot up to 112 px, an ellipsis) and the 14 px axis text are built for bar, stacked, line, area and combo; waterfall, histogram, box plot, heatmap, Gantt and bullet keep the 12 px text and the 0 / 90° rule.
+- Not built: horizontal bars, a date axis as the inner level, the zoom window past 1,000 categories, the sort scope. The level-or-upright label rule (one line level, else all labels upright at 90°, capped at half the pane height) and the 14 px axis text are built for bar, stacked, line, area and combo; waterfall, histogram, box plot, heatmap, Gantt and bullet keep the 12 px text and the 0 / 90° rule.
 
 ## Problem
 
 - Every row and column dimension is flattened into one label joined with `" / "` (`worksheet-render.js`, the Colour-split path in `result-model.js`). With two dimensions, `East / Q1`, `East / Q2` repeat the outer value in every label.
-- A label that does not fit its slot (28 px per category on a bottom axis) turned upright at 90° and was cut at 160 px, so long values ate the pane height. A 45° tilt that replaced it leaned across its neighbours and across nested group boundaries, so a label could not be matched to its bar.
+- A label that does not fit its slot (28 px per category on a bottom axis) turned upright at 90° and was cut at 160 px, so long values ate the pane height. A 45° tilt, and then a two-line / wider-slot / ellipsis ladder, replaced it; the ladder squeezed or cut long labels, so the cartesian family now turns them upright at 90° again, capped at half the pane's height instead of 40 %.
 - Tick labels render at ECharts' default 12 px, but `chart-fit.js` documents its `charPx` estimate at 14 px (`--fs-body`).
 
 ## Design in one paragraph
 
-One header row per category dimension, the innermost nearest the plot. Each outer value is written once, centred over its span, with a hairline at each group boundary. A single row of long labels follows a fitting ladder: one line, then two lines, then a wider slot up to 112 px (the pane scrolls), then an ellipsis. Labels are never turned. All axis text is 14 px.
+One header row per category dimension, the innermost nearest the plot. Each outer value is written once, centred over its span, with a hairline at each group boundary. A single row of long labels stays level on one line when every label fits, else all turn upright (90°), whole, up to half the pane's height. All axis text is 14 px.
 
 ## Sample
 
@@ -65,38 +65,30 @@ Revenue (k) by Region, then Quarter. Vertical bars, three groups of four.
                       EMEA                       outer row, horizontal
 ```
 
-## One dimension, long values: the ladder
+## One dimension, long values: level, else upright
 
-Labels stay level and centred under their bar. When they do not fit, the room grows (the pane scrolls) before the text is touched.
+Labels stay level and centred under their bar while every one fits on one line. When any does not, all turn upright (90°): the text is never wrapped, widened for or squeezed, and the pane does not grow.
 
 ```
-RUNG 1  fits on one line
+LEVEL   every label fits on one line
    ▆     ▃     ▇     ▄
  ───────────────────────
    Alpha Beta  Gamma Delta
 
-RUNG 2  too wide for one line: two lines, split at a space
-   ▆       ▃       ▇       ▄
- ───────────────────────────────
-   North   South   East    West
-   Region  Region  Region  Region
-
-RUNG 3  two lines still do not fit: widen the slot just enough, up to 112px (the pane scrolls)
+UPRIGHT   any label too wide: all turn together, read bottom to top
    ██              ██
    ██     ██       ██     ██
- ───────────────────────────────────
-   Enterprise   Mid-market   Small business   Public sector
-   customers    customers    accounts         accounts
-
-RUNG 4  longer than two lines of 112px: the second line ends in an ellipsis, the tooltip has the full name
-   Small business
-   accounts for…
+ ───────────────────────────────
+   s      s        s      r       last letter nearest the axis
+   …      …        …      …
+   E      M        S      P       first letter at the bottom
 ```
 
-- Never turned, never upright: a tilted label ends at its tick but leans left, so it reads as belonging to a neighbour, and on a nested axis it leans across a group boundary.
-- A label up to 2 px wider than its room counts as fitting, so a fraction of a pixel never widens the chart.
-- The wrap rule uses measured text width (a canvas at 14 px), not a per-character guess.
-- **Fit width / Entire view** cannot widen the slot. Labels use rungs 1–2, then wrap with an ellipsis; when the room is under about 34 px (three letters and an ellipsis) the labels that overlap are thinned out instead, each with its full text.
+- An upright label is as long as its text, up to half the pane's height (48 px at least, 160 px at most: `uprightLabelCap`); a longer one ends in an ellipsis and the tooltip has the full name. A short tile keeps half its height for the plot.
+- A label up to 2 px wider than its room counts as fitting, so a fraction of a pixel never turns the axis.
+- The fit rule uses measured text width (a canvas at 14 px), not a per-character guess.
+- **Fit width / Entire view** use the same rule against the shared width. When even upright labels would touch (under 18 px of room a category) the labels that overlap are thinned out, each with its full text.
+- On a nested axis the inner labels turn and the outer rows stay below them.
 
 ## Horizontal bars
 
@@ -141,7 +133,7 @@ ACROSS ALL: one global sort, a span per contiguous run, the outer label repeated
 
 ## Many one-member groups
 
-A one-member group is one slot wide (28 px), which holds about three characters at 14 px, so most outer labels would not fit. The rule: **nest only when at least half the outer labels fit their span in full; otherwise draw joined labels on the ladder.**
+A one-member group is one slot wide (28 px), which holds about three characters at 14 px, so most outer labels would not fit. The rule: **nest only when at least half the outer labels fit their span in full; otherwise draw joined labels, level or upright.**
 
 Sample: Revenue by Region, then Country, where EMEA has three countries and four regions have one each. Only one outer label (EMEA) fits, so the axis is not nested and every label is the joined `Region / Country` string.
 
@@ -154,7 +146,7 @@ Sample: Revenue by Region, then Country, where EMEA has three countries and four
   France   Spain   UK      Japan   USA     Brazil   UAE        each in a slot widened to fit
 ```
 
-- A joined label reads in full and is never a stub; it repeats the outer value and costs a wider slot (the pane scrolls) or a second line.
+- A joined label reads in full and is never a stub; it repeats the outer value and, when it does not fit one line, turns the axis upright.
 - The Region and Quarter sample above (four members per group) fits every outer label in full, so it nests.
 - The test runs on the drawn categories, so it re-evaluates when a filter or Top-N changes the group sizes.
 - Rejected: a first letter and an ellipsis for a narrow span (APAC and AMER both read "A…", and the tooltip is the only way to read the rest); and widening every slot to fit the outer labels (the chart grows about 70 % and conflicts with Fit width and Entire view).
@@ -164,7 +156,7 @@ Sample: Revenue by Region, then Country, where EMEA has three countries and four
 | Case | Rule |
 |---|---|
 | An outer label wider than its span (when at least half fit) | Horizontal text with an ellipsis cut to the span width; the full value is in the tooltip |
-| Fewer than half the outer labels fit their span | No nesting: joined labels on the ladder ([Many one-member groups](#many-one-member-groups)) |
+| Fewer than half the outer labels fit their span | No nesting: joined labels, level or upright ([Many one-member groups](#many-one-member-groups)) |
 | Null key | Shows as `—`, as today, in its own span |
 | Date dimension innermost | Keeps its existing thin-out (`dateLabels`); thinning never touches the outer rows |
 | Zoom (past 1,000 categories) | Outer spans clip to the visible window; the label centres in the visible part |

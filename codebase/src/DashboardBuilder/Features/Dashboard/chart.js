@@ -16,7 +16,7 @@ import { circleSize, circleCells, HEATMAP_GUTTER, LABEL_FONT, cellSizeOf, labels
 import { bandsFor } from "./bullet-model.js";
 import { ganttTime, ganttAxisTime, ganttLabelMargin, ganttSizing, ganttThickness } from "./gantt-model.js";
 import { boxData, outlierPoints } from "./box-model.js";
-import { chartFit, markCount, applyFitMode, fitsWidth, rotatedLabelCap, fitLabel, ladderable, valueSplitNumber, FIT } from "./chart-fit.js";
+import { chartFit, markCount, applyFitMode, fitsWidth, rotatedLabelCap, uprightLabelCap, ladderable, valueSplitNumber, FIT } from "./chart-fit.js";
 import { applySelectionDim } from "./selection-dim.js";
 import { applyTooltipBehaviour } from "./tooltip-behaviour-model.js";
 import { wireTooltipCommands } from "./tooltip-commands.js";
@@ -142,6 +142,8 @@ export function renderChart(container, spec) {
   let fit = applyFitMode(chartFit(spec, paneWidth(), paneHeight(), fitsWidth(fitMode), measure), fitMode);
   host.style.setProperty("--chart-min-w", `${fit.minWidth}px`);
   host.style.setProperty("--chart-min-h", `${fit.minHeight}px`);
+  const uprightCap = (f) => (ladderable(spec) && f.rotate ? uprightLabelCap(paneHeight()) : 0); // how long upright labels may be: follows the pane's height, so a resize in height alone redraws them
+  let capNow = uprightCap(fit);
 
   // SVG renderer: crisp at any zoom, no canvas-sizing surprises, lighter DOM for our small charts. A
   // big chart (thousands of marks) draws on canvas instead — SVG slows down with that many nodes.
@@ -157,8 +159,8 @@ export function renderChart(container, spec) {
     if (spec.type !== "multiples") showEveryCategory(option, fit.rotate, fit, paneHeight()); // panels keep their own sparse labels
     if (!fit.zoom) setDateAxisLabels(option, spec, paneWidth(), paneHeight());
     if (fit.nest) { option = applyNestOption(option, fit.nest); nestTk = tokens(); } // the outer rows get a strip under the axis labels
-    if (ladderable(spec)) option = withLadderLabels(option, ladderLabel(spec, fit, measure)); // one line, two lines, or a wider slot
-    st.splitN = valueTicks(spec, option, paneHeight());
+    if (ladderable(spec)) option = withLadderLabels(option, ladderLabel(spec, fit, measure, paneHeight())); // level on one line, or turned upright (90°)
+    st.splitN = valueTicks(spec, option, paneHeight(), tickStrip(spec, fit, measure, paneHeight()));
     if (st.splitN < 5) option = withValueTicks(option, st.splitN); // a short chart asks for fewer value ticks
     if (fit.zoom) addZoom(option, fit);
     if (onCanvas) tuneForSize(option, spec);
@@ -188,15 +190,16 @@ export function renderChart(container, spec) {
       return;
     }
     const ladder = ladderable(spec);
+    const capNext = uprightCap(next);
     const changed = ladder
-      ? Boolean(next.wrap) !== Boolean(fit.wrap) || Boolean(next.thin) !== Boolean(fit.thin) || Math.round(next.per) !== Math.round(fit.per) || next.minWidth !== fit.minWidth
+      ? capNext !== capNow || next.rotate !== fit.rotate || Boolean(next.thin) !== Boolean(fit.thin) || Math.round(next.per) !== Math.round(fit.per) || next.minWidth !== fit.minWidth
       : next.rotate !== fit.rotate;
     if (changed) {
-      fit = next;
-      if (ladder) host.style.setProperty("--chart-min-w", `${fit.minWidth}px`); // the slot widened or relaxed: the pane's minimum follows
-      instance.setOption({ xAxis: [].concat(option.xAxis).map((_, i) => ({ axisLabel: i === 0 && ladder ? ladderLabel(spec, fit, measure) : { rotate: fit.rotate, ...(fit.rotate ? { width: rotatedLabelCap(paneHeight()) } : {}) } })) });
+      fit = next; capNow = capNext;
+      if (ladder) host.style.setProperty("--chart-min-w", `${fit.minWidth}px`); // the pane's minimum follows
+      instance.setOption({ xAxis: [].concat(option.xAxis).map((_, i) => ({ axisLabel: i === 0 && ladder ? ladderLabel(spec, fit, measure, paneHeight()) : { rotate: fit.rotate, ...(fit.rotate ? { width: rotatedLabelCap(paneHeight()) } : {}) } })) });
     }
-    const ticks = valueTicks(spec, option, paneHeight());
+    const ticks = valueTicks(spec, option, paneHeight(), tickStrip(spec, fit, measure, paneHeight()));
     if (ticks !== st.splitN) { // the pane's height changed how many value ticks fit
       st.splitN = ticks;
       instance.setOption({ yAxis: [].concat(option.yAxis).map((a) => (a?.type === "value" ? { splitNumber: ticks } : {})) });
@@ -248,23 +251,27 @@ export function tuneForSize(option, spec = {}) {
   }
 }
 
-// The bottom label ladder (chart-fit.js labelLadder) as ECharts axis-label settings: level labels (never turned) one or two lines in the slot the
-// ladder chose, a formatter that cuts what still does not fit with an ellipsis (the tooltip has the full name), and, when the room is too small for
-// any label to read, thinning of the labels that overlap.
+// The bottom label ladder (chart-fit.js labelLadder) as ECharts axis-label settings: labels level on one line when they all fit beside their neighbours,
+// else every label turned upright (90°) at its full length (up to what the pane's height can spare, within FIT.labelMax, then an ellipsis; the tooltip has the full name), and, when the room is
+// under one label line, thinning of the labels that overlap.
 // What the bottom axis writes per category: the inner labels of a nested axis, else the category names.
 const ladderTexts = (spec, fit) => (fit.nest ? fit.nest.inner : (spec.categories ?? []).map((l) => String(l ?? "—")));
-function ladderLabel(spec, fit, measure) {
+// How tall the upright labels are: as long as the longest label, so nothing is cut short, up to what the pane's height can spare (uprightLabelCap: half of it, so a short tile
+// keeps its plot; the ellipsis marks the cut and the tooltip has the full name).
+const uprightWidth = (spec, fit, measure, height) => Math.min(Math.ceil(Math.max(0, ...ladderTexts(spec, fit).map(measure ?? ((t) => t.length * FIT.axisCharPx)))) + 2, uprightLabelCap(height));
+function ladderLabel(spec, fit, measure, height) {
   const texts = ladderTexts(spec, fit);
-  const avail = fit.per - FIT.labelGap + FIT.labelSlack;
-  const shown = fit.wrap ? texts.map((t) => fitLabel(t, avail, measure ?? undefined)) : texts;
-  return { rotate: 0, lineHeight: 18, width: fit.thin ? FIT.labelMax : Math.max(avail, 0) + 2, hideOverlap: fit.thin === true, formatter: (v, i) => shown[i] ?? String(v) }; // thin: the labels that show keep their full text (up to labelMax), the overlapping ones are hidden. ECharts cuts a line wider than `width`: 2px more (inside the 8px gap) so its own text measure, a fraction of a pixel off ours, never cuts a label that fits
+  const formatter = (v, i) => texts[i] ?? String(v);
+  if (fit.rotate) return { rotate: 90, lineHeight: 18, width: uprightWidth(spec, fit, measure, height), hideOverlap: fit.thin === true, formatter }; // ECharts' containLabel makes the plot give way to the tall labels
+  return { rotate: 0, lineHeight: 18, width: Math.max(fit.per - FIT.labelGap + FIT.labelSlack, 0) + 2, hideOverlap: false, formatter }; // ECharts cuts a line wider than `width`: 2px more (inside the 8px gap) so its own text measure, a fraction of a pixel off ours, never cuts a label that fits
 }
 // How many ticks the vertical value axis of this chart asks for (5 = ECharts' default): about one per 32px of plot height. The plot is the pane less the
-// grid's margins and the axis labels' strip; horizontal bars have their value axis along the bottom (its labels hide on overlap instead).
-function valueTicks(spec, option, height) {
+// grid's margins and the axis labels' strip (30px level; turned, the upright labels' length); horizontal bars have their value axis along the bottom (its labels hide on overlap instead).
+const tickStrip = (spec, fit, measure, height) => (ladderable(spec) && fit.rotate ? uprightWidth(spec, fit, measure, height) + 10 : 30); // px under the plot for the bottom labels
+function valueTicks(spec, option, height, strip = 30) {
   if (!ladderable(spec) || (spec.orientation === "horizontal" && spec.type !== "combo")) return 5;
   const g = option.grid ?? {};
-  return valueSplitNumber(height - (Number(g.top) || 0) - (Number(g.bottom) || 0) - 30);
+  return valueSplitNumber(height - (Number(g.top) || 0) - (Number(g.bottom) || 0) - strip);
 }
 function withValueTicks(option, n) {
   const fix = (axis) => (axis && axis.type === "value" ? { ...axis, splitNumber: n } : axis);

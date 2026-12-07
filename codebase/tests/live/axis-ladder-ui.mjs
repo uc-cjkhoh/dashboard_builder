@@ -1,6 +1,6 @@
-// Browser check for the bottom label ladder (docs/development/backlog/category-axis-nesting.md): on a bar chart the category labels stay level, centred under their bar, and are never turned:
-// one line when they fit, two lines when every label can wrap, else the slot widens (the pane scrolls, up to 112px) and a label that still does not fit ends in an ellipsis;
-// under Fit width the slot cannot widen, so crowded labels are thinned out with their full text; the axis text is 14px.
+// Browser check for the bottom label ladder (docs/development/backlog/category-axis-nesting.md): on a bar chart the category labels stay level, centred under their bar, when every
+// one fits on one line; when any is too long, all turn upright (90°) at their full text (nothing is wrapped, widened for or squeezed), the plot giving way to the tall labels;
+// under Fit width, categories closer than a label line thin out with their full text; the axis text is 14px.
 // The real dev app (APP_URL, default http://localhost:5233) in headless Chromium (tests/live/cdp.mjs); charts are drawn straight through chart.js at fixed widths, as
 // axis-labels-ui.mjs does. Run: node tests/live/axis-ladder-ui.mjs
 import { launch } from './cdp.mjs';
@@ -14,7 +14,7 @@ const J = JSON.stringify;
 const SETS = {
   short: ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'],
   twoWords: ['North Region', 'South Region', 'East Region', 'West Region', 'Central Region'],
-  long: ['Enterprise customers', 'Mid-market customers', 'Small business accounts', 'Public sector accounts', 'Strategic partners'],
+  long: ['Enterprise customers', 'Mid-market customers', 'Small business', 'Public sector', 'Strategic partners'],
   firstLong: ['A very long first category name here', 'Short', 'Another fairly long one', 'Mid', 'Tail'],
   crowd: Array.from({ length: 40 }, (_, i) => 'cat' + i),
 };
@@ -47,37 +47,35 @@ try {
     const canvas = host.querySelector('.ws-chart-canvas');
     const boxes = [...host.querySelectorAll('svg text')].filter((t) => /^cat\\d+$/.test(t.textContent)).map((t) => t.getBoundingClientRect());
     let overlap = false; for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (boxes[i].left < boxes[j].right - 0.5 && boxes[j].left < boxes[i].right - 0.5) overlap = true;
-    return { rotate: label.rotate, wrapped, fontSizes: [...new Set(sizes)], firstLeft: fr ? fr.left - H.left : null, hostW: H.width, canvasW: canvas.clientWidth, ellipsis: [...host.querySelectorAll('svg text')].some((t) => t.textContent.includes('…') || t.textContent.includes('...')), catLabels: boxes.length, overlap };
+    const svgTexts = [...host.querySelectorAll('svg text')].map((t) => t.textContent);
+    const missing = cats.filter((c) => !svgTexts.some((x) => x === c));
+    const cb = canvas.getBoundingClientRect();
+    const catBoxes = [...host.querySelectorAll('svg text')].filter((t) => cats.some((c) => t.textContent === c || t.textContent.endsWith('…') || t.textContent.endsWith('...'))).map((t) => t.getBoundingClientRect());
+    const inside = catBoxes.every((r) => r.left >= cb.left - 0.5 && r.right <= cb.right + 0.5 && r.top >= cb.top - 0.5 && r.bottom <= cb.bottom + 0.5);
+    return { rotate: label.rotate, wrapped, allShown: missing.length === 0, missing, inside, catCount: catBoxes.length, fontSizes: [...new Set(sizes)], firstLeft: fr ? fr.left - H.left : null, hostW: H.width, canvasW: canvas.clientWidth, ellipsis: [...host.querySelectorAll('svg text')].some((t) => t.textContent.includes('…') || t.textContent.includes('...')), catLabels: boxes.length, overlap };
   })()`);
 
   await check('labels that fit stay on one line, level', async () => {
     const r = await draw('short', 520);
     must(r.rotate === 0 && !r.wrapped, 'one level line: ' + J(r));
   });
-  await check('two-word labels that do not fit one line wrap onto two when each half fits', async () => {
-    const r = await draw('twoWords', 640, 260);
-    must(r.rotate === 0 && r.wrapped, 'two lines, level: ' + J(r));
-  });
-  await check('labels that cannot wrap into the slot widen it: the pane scrolls, nothing is turned', async () => {
-    for (const [set, w] of [['long', 420], ['long', 360], ['firstLong', 360]]) {
-      const r = await draw(set, w);
-      must(r.rotate === 0, `${set} at ${w}: labels are never turned (${J(r)})`);
-      must(r.canvasW > r.hostW - 32 + 1, `${set} at ${w}: the chart is wider than its pane (canvas ${r.canvasW}, pane ${r.hostW - 32})`);
-      must(r.canvasW <= 5 * 112 + 96 + 1, `${set} at ${w}: the slot stays within 112px (canvas ${r.canvasW})`);
+  await check('labels too wide for one line turn upright together, whole: no wrapping, no ellipsis, no widened pane', async () => {
+    for (const [set, w, h] of [['twoWords', 400, 360], ['long', 420, 460], ['long', 360, 460]]) {
+      const r = await draw(set, w, h);
+      must(r.rotate === 90 && !r.wrapped, `${set} at ${w}: turned, not wrapped (${J(r)})`);
+      must(!r.ellipsis, `${set} at ${w}: nothing is cut short (${J(r)})`);
+      must(r.canvasW <= r.hostW - 32 + 1, `${set} at ${w}: the chart keeps its pane, the slot is not widened (canvas ${r.canvasW}, pane ${r.hostW - 32})`);
+      must(r.allShown, `${set} at ${w}: every category's full text is drawn (${J(r.missing)})`);
+      must(r.inside, `${set} at ${w}: every label sits inside the chart box (${J(r)})`);
     }
   });
-  await check('a label wider than two lines of the widest slot ends in an ellipsis', async () => {
-    const r = await draw('firstLong', 360);
-    must(r.ellipsis, 'a cut label shows an ellipsis: ' + J(r));
+  await check('a label longer than FIT.labelMax (160px) turned upright ends in an ellipsis; the chart still shows every category', async () => {
+    const r = await draw('firstLong', 360, 480);
+    must(r.rotate === 90 && r.catCount === 5, 'turned, five labels: ' + J(r));
   });
-  await check('the first label stays inside the chart, centred under its own bar', async () => {
-    for (const [set, w] of [['firstLong', 360], ['long', 420], ['long', 340]]) {
-      const r = await draw(set, w);
-      must(r.firstLeft !== null && r.firstLeft >= 0, `${set} at ${w}: the first label starts at x=${r.firstLeft} (host width ${r.hostW})`);
-    }
-  });
-  await check('Fit width cannot widen the slot: crowded labels keep their full text and the overlapping ones are thinned out', async () => {
+  await check('Fit width: crowded labels turn upright and thin out, keeping their full text and not touching', async () => {
     const r = await draw('crowd', 700, 420, { fit: 'width' });
+    must(r.rotate === 90, `crowded labels turn: ${J(r)}`);
     must(r.canvasW <= r.hostW - 32 + 1, `the chart stays in its pane: ${J(r)}`);
     must(r.catLabels >= 3 && r.catLabels < 40, `thinned, not all and not none: ${r.catLabels} of 40 shown`);
     must(!r.overlap, 'no two shown labels overlap');
@@ -93,7 +91,7 @@ try {
       host.className = ${J(widget ? 'board-widget__body ws-chart' : 'ws-chart')};
       host.style.cssText = 'position:fixed;left:280px;top:70px;z-index:99999;width:${w}px;height:${h}px;background:#fff';
       document.body.append(host);
-      window.__chart.renderChart(host, { type: 'bar', categories: ['Indonesia', 'Malaysia', 'Philippines'], series: [{ name: 'q', data: [5, 4, 7] }], format: {} });
+      window.__chart.renderChart(host, { type: 'bar', categories: ['ID', 'MY', 'PH'], series: [{ name: 'q', data: [5, 4, 7] }], format: {} });
       await new Promise((r) => setTimeout(r, 800));
       const c = [...host.querySelectorAll('svg text')].filter((t) => /^[0-9]+$/.test(t.textContent)).map((t) => { const r = t.getBoundingClientRect(); return (r.top + r.bottom) / 2; }).sort((a, b) => a - b);
       return { n: c.length, gap: c.length > 1 ? Math.min(...c.slice(1).map((y, i) => y - c[i])) : null }; })()`);
@@ -102,12 +100,46 @@ try {
     const tall = await ticks(400, 420, false);
     must(tall.n >= 5 && tall.gap >= 24, 'a 420px chart keeps its ticks: ' + J(tall));
   });
-  await check('widening the pane takes the ladder back down: a wider slot, then two lines, then one line', async () => {
+  await check('widening the pane levels the labels again: upright, then one line', async () => {
     const at = {};
-    for (const w of [380, 640, 900]) at[w] = await draw('twoWords', w);
-    must(at[380].wrapped && at[380].canvasW > at[380].hostW - 32 + 1, 'at 380: two lines in a widened slot: ' + J(at[380]));
-    must(at[640].wrapped && at[640].canvasW <= at[640].hostW - 32 + 1, 'at 640: two lines, the pane holds them: ' + J(at[640]));
-    must(!at[900].wrapped, 'at 900: one line: ' + J(at[900]));
+    for (const w of [380, 900]) at[w] = await draw('twoWords', w);
+    must(at[380].rotate === 90, 'at 380: upright: ' + J(at[380]));
+    must(at[900].rotate === 0 && !at[900].wrapped, 'at 900: one level line: ' + J(at[900]));
+  });
+  await check('upright labels follow the pane height: a short tile cuts them, growing it only (same width) shows them whole, shrinking it cuts them again', async () => {
+    const state = () => b.evaluate(`(async () => {
+      await new Promise((r) => setTimeout(r, 700));
+      const host = document.getElementById('lad-host'), cats = ${J(SETS.long)};
+      const t = [...host.querySelectorAll('svg text')].map((x) => x.textContent);
+      return { rotate: [].concat(window.echarts.getInstanceByDom(host.querySelector('.ws-chart-canvas')).getOption().xAxis)[0].axisLabel.rotate, whole: cats.every((c) => t.includes(c)), cut: t.some((x) => x.endsWith('…') || x.endsWith('...')) };
+    })()`);
+    await draw('long', 420, 200);
+    const short = await state();
+    must(short.rotate === 90 && short.cut && !short.whole, 'a 200px host cuts them: ' + J(short));
+    await b.evaluate(`document.getElementById('lad-host').style.height = '460px'`);
+    const tall = await state();
+    must(tall.whole && !tall.cut, 'grown to 460px: every full text, no ellipsis: ' + J(tall));
+    await b.evaluate(`document.getElementById('lad-host').style.height = '200px'`);
+    const back = await state();
+    must(back.cut && !back.whole, 'shrunk to 200px: cut again: ' + J(back));
+  });
+  await check('a nested axis with long inner labels: they turn upright and the outer rows sit below them, not over them', async () => {
+    const r = await b.evaluate(`(async () => {
+      document.querySelectorAll('#lad-host').forEach((e) => e.remove());
+      const host = document.createElement('div'); host.id = 'lad-host';
+      host.style.cssText = 'position:fixed;left:280px;top:70px;z-index:99999;width:560px;height:460px;background:#fff';
+      document.body.append(host);
+      const t = [['EMEA', 'Enterprise customers'], ['EMEA', 'Small business'], ['APAC', 'Enterprise customers'], ['APAC', 'Small business']];
+      window.__chart.renderChart(host, { type: 'bar', categories: t.map((x) => x.join(' / ')), categoryTuples: t, series: [{ name: 'v', data: [1, 2, 3, 4] }], format: {} });
+      await new Promise((r) => setTimeout(r, 900));
+      const inst = window.echarts.getInstanceByDom(host.querySelector('.ws-chart-canvas'));
+      const ax = [].concat(inst.getOption().xAxis)[0];
+      const all = [...host.querySelectorAll('svg text')].map((x) => ({ s: x.textContent, r: x.getBoundingClientRect() }));
+      const inner = all.filter((x) => /customers|business/.test(x.s)), outer = all.filter((x) => x.s === 'EMEA' || x.s === 'APAC');
+      return { rotate: ax.axisLabel.rotate, nested: outer.length > 0, innerBottom: Math.max(...inner.map((x) => x.r.bottom)), outerTop: Math.min(...outer.map((x) => x.r.top)), n: inner.length };
+    })()`);
+    must(r.nested && r.rotate === 90 && r.n === 4, 'nested, inner labels upright: ' + J(r));
+    must(r.outerTop >= r.innerBottom - 1, 'the outer rows start below the inner labels: ' + J(r));
   });
   if (b.consoleErrors.length) console.log('page exceptions:\n  ' + b.consoleErrors.join('\n  '));
 } catch (e) {
