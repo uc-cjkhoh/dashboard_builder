@@ -87,11 +87,3 @@ test("titleGap: below the labels and the rows, whatever height the labels take",
   assert.equal(titleGap(200, 300, 2), 100 + 2 * NEST_ROW + 8); // upright labels: a 100px zone
   assert.equal(titleGap(200, 190, 1), NEST_ROW + 8);        // never negative
 });
-
-test("tilted inner labels: dividers start at the top of the outer rows, not at the axis line, so they never cut a leaning label", () => {
-  const plan = nestPlan(tuples, 40);
-  const d = byKind(nestElements(plan, { ...geo, dividerTop: geo.y0 }, C), "d");
-  assert.ok(d.every((e) => e.shape.y1 === geo.y0 && e.shape.y2 === geo.y0 + NEST_ROW));
-  const level = byKind(nestElements(plan, geo, C), "d"); // no dividerTop: from the axis line, as before
-  assert.ok(level.every((e) => e.shape.y1 === geo.axisY));
-});

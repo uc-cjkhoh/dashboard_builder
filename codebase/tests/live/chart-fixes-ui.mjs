@@ -75,16 +75,21 @@ try {
       must((await texts()).some((x) => x.includes('poor fit (R² -0.12)')), 'trend says poor fit');
     });
 
-    await check(`${scheme}: rotated category labels in a narrow widget stay inside it (no clipped "ines")`, async () => {
+    await check(`${scheme}: category labels in a narrow widget are level and none is clipped: the chart widens and the widget body scrolls sideways`, async () => {
       const r = await b.evaluate(`(async () => { const h = ${host(300, 150)}; h.className = 'board-widget__body ws-chart'; h.style.position = 'fixed'; // a dashboard widget's body: the chart fills it (board.css)
         window.__chart.renderChart(h, { type: 'bar', categories: ${JSON.stringify(COUNTRIES)}, format: {}, series: [{ name: 'q', data: [5, 4, 6, 3, 7, 2] }] });
         await new Promise((r) => setTimeout(r, 700));
-        const H = h.getBoundingClientRect();
-        const out = [...h.querySelectorAll('svg text')].map((t) => { const r = t.getBoundingClientRect(); return { s: t.textContent, l: r.left - H.left, r: r.right - H.left, b: r.bottom - H.top }; })
-          .filter((x) => x.s && (x.l < -0.5 || x.r > H.width + 0.5 || x.b > H.height + 0.5));
-        return out; })()`);
+        const H = h.getBoundingClientRect(), C = h.querySelector('.ws-chart-canvas').getBoundingClientRect();
+        const rotated = [].concat(window.echarts.getInstanceByDom(h.querySelector('.ws-chart-canvas')).getOption().xAxis)[0].axisLabel.rotate;
+        const texts = [...h.querySelectorAll('svg text')].map((t) => { const r = t.getBoundingClientRect(); return { s: t.textContent, l: r.left - H.left, r: r.right - H.left, b: r.bottom - H.top, cl: r.left - C.left, cr: r.right - C.left }; }).filter((x) => x.s);
+        // clipped = a label cut by the chart's own box, or below the widget; a label past the widget's right edge is fine when the body scrolls to it
+        const bad = texts.filter((x) => x.cl < -0.5 || x.cr > C.width + 0.5 || x.b > h.clientHeight + 0.5); // clientHeight: the visible area, without a horizontal scrollbar's strip
+        const pastEdge = texts.some((x) => x.r > H.width + 0.5);
+        return { rotated, bad, scrolls: h.scrollWidth > h.clientWidth + 1, pastEdge }; })()`);
       await b.screenshot(join(SHOTS, `narrow-${scheme}.png`));
-      must(r.length === 0, 'outside the widget: ' + JSON.stringify(r));
+      must(r.rotated === 0, 'labels are never turned: ' + JSON.stringify(r));
+      must(r.bad.length === 0, 'clipped by the chart or below the widget: ' + JSON.stringify(r.bad));
+      must(!r.pastEdge || r.scrolls, 'labels past the widget edge need the body to scroll to them: ' + JSON.stringify(r));
     });
 
     await check(`${scheme}: a pie shows percent only with Data labels on (few slices); a plain stacked bar keeps its label position; square/circle fit axes`, async () => {

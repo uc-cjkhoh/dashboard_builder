@@ -16,7 +16,7 @@ import { circleSize, circleCells, HEATMAP_GUTTER, LABEL_FONT, cellSizeOf, labels
 import { bandsFor } from "./bullet-model.js";
 import { ganttTime, ganttAxisTime, ganttLabelMargin, ganttSizing, ganttThickness } from "./gantt-model.js";
 import { boxData, outlierPoints } from "./box-model.js";
-import { chartFit, markCount, applyFitMode, fitsWidth, rotatedLabelCap, tiltedLabelCap, wrapLabel, ladderable, tiltOverhang, FIT } from "./chart-fit.js";
+import { chartFit, markCount, applyFitMode, fitsWidth, rotatedLabelCap, fitLabel, ladderable, FIT } from "./chart-fit.js";
 import { applySelectionDim } from "./selection-dim.js";
 import { applyTooltipBehaviour } from "./tooltip-behaviour-model.js";
 import { wireTooltipCommands } from "./tooltip-commands.js";
@@ -157,14 +157,13 @@ export function renderChart(container, spec) {
     if (spec.type !== "multiples") showEveryCategory(option, fit.rotate, fit, paneHeight()); // panels keep their own sparse labels
     if (!fit.zoom) setDateAxisLabels(option, spec, paneWidth(), paneHeight());
     if (fit.nest) { option = applyNestOption(option, fit.nest); nestTk = tokens(); } // the outer rows get a strip under the axis labels
-    if (ladderable(spec)) option = withLadderLabels(option, ladderLabel(spec, fit, paneHeight(), measure)); // one line, two lines or 45°
+    if (ladderable(spec)) option = withLadderLabels(option, ladderLabel(spec, fit, measure)); // one line, two lines, or a wider slot
     if (fit.zoom) addZoom(option, fit);
     if (onCanvas) tuneForSize(option, spec);
   } finally { drawing = null; }
   st.lastOption = option;
   instance.setOption({ ...option, ...motionOption(st.animateNext && !onCanvas) });
-  if (ladderable(spec)) fitTilt(st, instance, option, fit, ladderTexts(spec, fit), measure, paneHeight());
-  if (fit.nest) drawNestRows(instance, fit.nest, nestTk, option.grid.bottom, fit.rotate === 45);
+  if (fit.nest) drawNestRows(instance, fit.nest, nestTk, option.grid.bottom);
 
   // Click-to-filter: forward mark clicks to the caller, which maps dataIndex → a dimension value.
   if (typeof spec.onSelect === "function") instance.on("click", (p) => { if (p.componentType !== "legend") spec.onSelect(p); });
@@ -186,16 +185,20 @@ export function renderChart(container, spec) {
       setTimeout(() => { if (st.instance !== instance) return; host.remove(); st.animateNext = false; renderChart(container, spec); }, 0); // dispose leaves the host div; a redraw for a resize is not a fresh result, so no entrance animation
       return;
     }
-    if (next.rotate !== fit.rotate || Boolean(next.wrap) !== Boolean(fit.wrap)) {
+    const ladder = ladderable(spec);
+    const changed = ladder
+      ? Boolean(next.wrap) !== Boolean(fit.wrap) || Boolean(next.thin) !== Boolean(fit.thin) || Math.round(next.per) !== Math.round(fit.per) || next.minWidth !== fit.minWidth
+      : next.rotate !== fit.rotate;
+    if (changed) {
       fit = next;
-      instance.setOption({ xAxis: [].concat(option.xAxis).map((_, i) => ({ axisLabel: i === 0 && ladderable(spec) ? ladderLabel(spec, fit, paneHeight(), measure) : { rotate: fit.rotate, ...(fit.rotate ? { width: rotatedLabelCap(paneHeight()) } : {}) } })) });
+      if (ladder) host.style.setProperty("--chart-min-w", `${fit.minWidth}px`); // the slot widened or relaxed: the pane's minimum follows
+      instance.setOption({ xAxis: [].concat(option.xAxis).map((_, i) => ({ axisLabel: i === 0 && ladder ? ladderLabel(spec, fit, measure) : { rotate: fit.rotate, ...(fit.rotate ? { width: rotatedLabelCap(paneHeight()) } : {}) } })) });
     }
     if (!fit.zoom) { // a date axis re-picks its labels for the new size
       const d = dateAxisLabels(option, spec, paneWidth(), paneHeight());
       if (d) instance.setOption({ [d.key]: [{ axisLabel: d.axisLabel }] });
     }
-    if (ladderable(spec)) fitTilt(st, instance, option, fit, ladderTexts(spec, fit), measure, paneHeight());
-    if (fit.nest) drawNestRows(instance, fit.nest, nestTk, option.grid.bottom, fit.rotate === 45); // after the labels settled: the plot's edges may have moved
+    if (fit.nest) drawNestRows(instance, fit.nest, nestTk, option.grid.bottom); // after the labels settled: the plot's edges may have moved
   });
   st.resizeObserver.observe(host);
   return instance;
@@ -238,36 +241,16 @@ export function tuneForSize(option, spec = {}) {
   }
 }
 
-// The bottom label ladder (chart-fit.js labelLadder) as ECharts axis-label settings: the tilt, the width a label may take, and a
-// formatter that shows each category's text on one line or two (the inner label of a nested axis, else the name).
+// The bottom label ladder (chart-fit.js labelLadder) as ECharts axis-label settings: level labels (never turned) one or two lines in the slot the
+// ladder chose, a formatter that cuts what still does not fit with an ellipsis (the tooltip has the full name), and, when the room is too small for
+// any label to read, thinning of the labels that overlap.
 // What the bottom axis writes per category: the inner labels of a nested axis, else the category names.
 const ladderTexts = (spec, fit) => (fit.nest ? fit.nest.inner : (spec.categories ?? []).map((l) => String(l ?? "—")));
-function ladderLabel(spec, fit, height, measure) {
+function ladderLabel(spec, fit, measure) {
   const texts = ladderTexts(spec, fit);
-  const avail = fit.per - FIT.labelGap;
-  const wrapped = fit.wrap ? texts.map((t) => wrapLabel(t, avail, measure ?? undefined) ?? t) : null;
-  return { rotate: fit.rotate, lineHeight: 18, width: fit.rotate === 45 ? tiltedLabelCap(height) : FIT.labelMax, formatter: (v, i) => (wrapped ? wrapped[i] : texts[i]) ?? String(v) };
-}
-// A 45° label hangs left of its tick, so the first ones can run past the chart's left edge (ECharts' containLabel does not count a tilted label's length).
-// Widen the grid's left margin by what is missing, and give it back when the labels no longer tilt or the pane grew. The plot's left edge (rect.x) is the room
-// there is; run twice, because a narrower plot moves every tick a little.
-function fitTilt(st, instance, option, fit, texts, measure, height) {
-  if (fit.rotate !== 45 && !st.tilted) return; // nothing tilts and nothing was widened: leave the chart alone
-  if (typeof instance.getModel !== "function") return; // (the unit tests stub the chart instance)
-  const base = option.grid.left;
-  for (let pass = 0; pass < 2; pass++) {
-    const cur = Number(instance.getOption().grid?.[0]?.left) || base;
-    let next = base;
-    if (fit.rotate === 45) {
-      const rect = instance.getModel().getComponent("grid", 0)?.coordinateSystem?.getRect?.();
-      if (!rect) return;
-      const over = tiltOverhang(texts, rect.width / Math.max(texts.length, 1), measure ?? undefined, tiltedLabelCap(height));
-      next = Math.max(base, cur + over - rect.x);
-    }
-    if (Math.abs(next - cur) < 0.5) break;
-    instance.setOption({ grid: { left: next } });
-  }
-  st.tilted = Number(instance.getOption().grid?.[0]?.left) > base + 0.5;
+  const avail = fit.per - FIT.labelGap + FIT.labelSlack;
+  const shown = fit.wrap ? texts.map((t) => fitLabel(t, avail, measure ?? undefined)) : texts;
+  return { rotate: 0, lineHeight: 18, width: fit.thin ? FIT.labelMax : Math.max(avail, 0) + 2, hideOverlap: fit.thin === true, formatter: (v, i) => shown[i] ?? String(v) }; // thin: the labels that show keep their full text (up to labelMax), the overlapping ones are hidden. ECharts cuts a line wider than `width`: 2px more (inside the 8px gap) so its own text measure, a fraction of a pixel off ours, never cuts a label that fits
 }
 function withLadderLabels(option, label) {
   const fix = (axis) => (axis && axis.type === "category" ? { ...axis, axisLabel: { ...axis.axisLabel, ...label } } : axis);
@@ -275,14 +258,14 @@ function withLadderLabels(option, label) {
 }
 
 // Category axes label every category (no skipping); long labels truncate (the tooltip has the full
-// name), and bottom labels tilt when they can't sit side by side.
+// name), and the bottom labels of the charts that keep the old rule turn upright when they can't sit side by side.
 function showEveryCategory(option, rotate, fit = {}, height = 0) {
   const fix = (axis, bottom) => {
     if (!axis || axis.type !== "category") return axis;
     // A fitted left axis shares the pane: its labels thin out instead of forcing a slot each. The bottom
     // axis never drops a label, fitted or not (a date axis thins out in setDateAxisLabels, after this).
     // An upright bottom label is capped by the pane's height (a short widget would otherwise clip it); the ellipsis marks the cut.
-    const wide = bottom ? (rotate === 45 ? tiltedLabelCap(height) : rotate ? rotatedLabelCap(height) : FIT.labelMax) : FIT.sideMax;
+    const wide = bottom ? (rotate ? rotatedLabelCap(height) : FIT.labelMax) : FIT.sideMax;
     if (!bottom && fit.fittedY) return { ...axis, axisLabel: { ...axis.axisLabel, hideOverlap: true, width: bottom ? FIT.labelMax : FIT.sideMax, overflow: "truncate" } };
     return { ...axis, axisLabel: { ...axis.axisLabel, interval: 0, hideOverlap: false,
       width: wide, overflow: "truncate", ...(bottom ? { rotate } : {}) } };

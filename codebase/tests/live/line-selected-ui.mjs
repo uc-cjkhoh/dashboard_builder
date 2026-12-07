@@ -220,7 +220,9 @@ try {
   const pointXY = (di, si = 0) => ev(`(() => { const d = document.querySelector('.ws-chart-canvas'); d.scrollIntoView({ block: 'center' }); const i = ${inst}; const r = d.getBoundingClientRect();
     const raw = i.getOption().series[${si}].data[${di}]; const v = raw !== null && typeof raw === 'object' ? raw.value : raw; const p = i.convertToPixel({ seriesIndex: ${si} }, [${di}, v]);
     return { x: r.left + p[0], y: r.top + p[1] }; })()`);
-  const clickPoint = async (di, si = 0) => { await closeColour(); const p0 = await pointXY(di, si); await b.sleep(80); const p = await pointXY(di, si); await b.click(p.x, p.y); await settle(700); return p0; };
+  // A wide chart scrolls inside its pane: bring the point into view before clicking where it is drawn.
+  const reveal = async (di, si) => { const p = await pointXY(di, si); await ev(`(() => { const c = document.getElementById('ws-chart'); const r = c.getBoundingClientRect(); if (${p.x} < r.left + 8 || ${p.x} > r.right - 8) c.scrollLeft += ${p.x} - (r.left + r.width / 2); return true; })()`); await b.sleep(120); };
+  const clickPoint = async (di, si = 0) => { await closeColour(); await reveal(di, si); const p0 = await pointXY(di, si); await b.sleep(80); const p = await pointXY(di, si); await b.click(p.x, p.y); await settle(700); return p0; };
   const hoverDot = async (di) => {
     await ev(`${inst}.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: ${di} })`);
     await ev(`${inst}.dispatchAction({ type: 'highlight', seriesIndex: 0, dataIndex: ${di} })`); await b.sleep(250);

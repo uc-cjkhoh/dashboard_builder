@@ -20,7 +20,7 @@ export const nestId = (kind, level, i) => `nest-${kind}-${level}${i == null ? ""
 
 /**
  * The graphic elements of the outer rows. `geo` = { x, width } the plot's left edge and width, `axisY` the axis
- * line, `y0` the top of the first outer row, `dividerTop` (optional) where the dividers start instead of the axis line (tilted inner labels lean across a group boundary). `c` = { axis, grid, label, font } chart tokens.
+ * line, `y0` the top of the first outer row. `c` = { axis, grid, label, font } chart tokens.
  * The innermost outer level sits nearest the plot, the outermost lowest. A divider at a span boundary runs from
  * the axis line to the bottom of its own row (an outer divider already covers the deeper rows, so it is not repeated).
  */
@@ -44,7 +44,7 @@ export function nestElements(plan, geo, c) {
       });
       if (i > 0 && !covered.has(s.start)) {
         covered.add(s.start);
-        out.push({ id: nestId("d", level, i), type: "line", silent: true, shape: { x1: left, y1: geo.dividerTop ?? geo.axisY, x2: left, y2: rowTop(level) + NEST_ROW }, style: { stroke: c.axis, lineWidth: 1 } });
+        out.push({ id: nestId("d", level, i), type: "line", silent: true, shape: { x1: left, y1: geo.axisY, x2: left, y2: rowTop(level) + NEST_ROW }, style: { stroke: c.axis, lineWidth: 1 } });
       }
     });
   });
@@ -66,11 +66,10 @@ export function applyNestOption(option, plan) {
 }
 
 /** Draw (or move) the outer rows on a live chart. `gridBottom` is the option's reserved bottom after applyNestOption. */
-export function drawNestRows(instance, plan, c, gridBottom, tilted = false) {
+export function drawNestRows(instance, plan, c, gridBottom) {
   const rect = instance.getModel().getComponent("grid", 0)?.coordinateSystem?.getRect?.();
   if (!rect) return;
   const geo = { x: rect.x, width: rect.width, axisY: rect.y + rect.height, y0: instance.getHeight() - gridBottom + NEST_GAP };
-  if (tilted) geo.dividerTop = geo.y0;
   // An X title is placed from the axis line, so it moves with the labels' height (upright labels are tall): below the rows.
   instance.setOption({ graphic: { elements: nestElements(plan, geo, c) }, xAxis: { nameGap: titleGap(geo.axisY, geo.y0, plan.rows.length) } });
 }

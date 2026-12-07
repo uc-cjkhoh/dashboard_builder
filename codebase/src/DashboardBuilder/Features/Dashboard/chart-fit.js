@@ -15,6 +15,9 @@ export const FIT = {
   charPx: 7,       // rough glyph width of an axis label drawn at ECharts' 12px default (waterfall, histogram, box plot, heatmap)
   axisCharPx: 7.5, // the same at --fs-body (14px): the cartesian family's category and value axes
   labelGap: 8,     // px kept clear between two neighbouring bottom labels
+  labelSlack: 2,   // a label this much wider than its room still counts as fitting (the gap absorbs it): a fraction of a pixel never widens the slot
+  slotMax: 112,    // a bottom slot widens for its labels up to this many px; a longer label is cut with an ellipsis
+  minLabel: 34,    // the room (px) three letters and an ellipsis need: with less, the labels that overlap are thinned out
   maxSlots: 1000,  // past this many categories the axis zooms (a slider window) instead of scrolling
   canvasMarks: 1500, // past this many marks the chart draws on canvas (SVG slows down with many nodes)
 };
@@ -31,7 +34,9 @@ export function slotFor(base, bars = 1) {
  * pane's left edge, as a 45° label would). Past FIT.maxSlots categories an axis doesn't grow: `zoom`
  * ("x" bottom, "y" left, "xy") asks for a slider showing `window` (bottom) / `windowY` (left) categories.
  * @param spec the renderChart spec; with `categoryTuples` (the formatted keys per category) and room for the outer values,
- *   `nest` is the plan (category-nest.js) for the outer header rows, and `rotate` is judged on the inner labels
+ *   `nest` is the plan (category-nest.js) for the outer header rows, and the bottom labels are judged on the inner labels.
+ *   On a bar, stacked, line, area or combo chart `rotate` is 0 (labels are never turned) and the ladder adds `per` (the slot each category
+ *   gets: `minWidth` grows with it), `wrap` and `thin`; the other chart types keep a 0 / 90 `rotate`.
  * @param width the pane's current inner width, px
  * @param height the pane's current inner height, px
  * @param measure (text) → px at the axis font, so outer values are fitted by their real width (else a per-character estimate)
@@ -49,7 +54,7 @@ export function chartFit(spec, width = 0, height = 0, fittedX = false, measure =
     if (labels.length > FIT.maxSlots) {
       out.zoom = "x";
       out.window = Math.max(1, Math.floor((width - FIT.gutter) / slot));
-      if (ladderable(spec)) Object.assign(out, ladderOf(labels, slot, measure));
+      if (ladderable(spec)) Object.assign(out, ladderOf(labels, slot, measure, false)); // the axis stops growing here: no widening
       else out.rotate = labelWidth(labels, pxOf(spec)) + 8 > slot ? 90 : 0;
     } else {
       out.minWidth = labels.length * slot + FIT.gutter;
@@ -58,8 +63,10 @@ export function chartFit(spec, width = 0, height = 0, fittedX = false, measure =
       const plan = nestable(spec) ? nestPlan(spec.categoryTuples, per, { measure }) : null; // two or more category dimensions: outer values in their own rows
       if (plan?.nest) out.nest = plan;
       const texts = plan?.nest ? plan.inner : labels;
-      if (ladderable(spec)) Object.assign(out, ladderOf(texts, per, measure));
-      else out.rotate = labelWidth(texts, pxOf(spec)) + 8 > per ? 90 : 0;
+      if (ladderable(spec)) {
+        Object.assign(out, ladderOf(texts, per, measure, !fittedX)); // Fit width cannot widen the slot
+        if (out.per > per) out.minWidth = Math.max(out.minWidth, labels.length * out.per + FIT.gutter); // the pane scrolls instead of squeezing the labels
+      } else out.rotate = labelWidth(texts, pxOf(spec)) + 8 > per ? 90 : 0;
     }
   }
   if (axes.left) {
@@ -74,15 +81,22 @@ export function chartFit(spec, width = 0, height = 0, fittedX = false, measure =
   return out;
 }
 
-// The bottom label ladder of the cartesian family (bar, stacked, line, area, combo; not a date axis, which thins its own labels):
-// one line when every label fits beside its neighbour, else two lines when every label can wrap into the slot, else tilted 45°.
-// Never upright: a 45° label is easier to read and takes about 70 % of the height. `measure(text)` is the label's width in px
-// (the page's canvas), else a per-character estimate at 14px.
+// The bottom label ladder of the cartesian family (bar, stacked, line, area, combo; not a date axis, which thins its own labels). Labels stay
+// level, centred under their bar, and are never turned: one line when every label fits beside its neighbour, else two lines when every label
+// can be split at a space, else the slot widens just enough for two lines (the pane scrolls sideways, up to FIT.slotMax), else two lines with
+// the last cut by an ellipsis. A pane that cannot grow (Fit width) skips the widening, and when even three letters do not fit, thins out the
+// labels that overlap. `measure(text)` is the label's width in px (the page's canvas), else a per-character estimate at 14px.
 const estimate = (t) => t.length * FIT.axisCharPx;
 
 /** The text split over two lines at the best word boundary, one line if it already fits `maxPx`, or null when two lines are not enough (one long word, or a third line needed). */
 export function wrapLabel(text, maxPx, measure = estimate) {
   if (measure(text) <= maxPx) return text;
+  const best = bestSplit(text, measure);
+  return best && best.widest <= maxPx ? `${best.a}\n${best.b}` : null;
+}
+
+// The split of `text` at a space whose wider line is narrowest, or null for one word.
+function bestSplit(text, measure) {
   const words = text.split(" ");
   let best = null;
   for (let k = 1; k < words.length; k++) {
@@ -90,29 +104,43 @@ export function wrapLabel(text, maxPx, measure = estimate) {
     const widest = Math.max(measure(a), measure(b));
     if (best === null || widest < best.widest) best = { a, b, widest };
   }
-  return best && best.widest <= maxPx ? `${best.a}\n${best.b}` : null;
+  return best;
 }
 
-/** Which rung of the ladder `texts` need in `per` px a category: { rotate: 0 | 45, wrap }. */
-export function labelLadder(texts, per, measure = estimate) {
-  const avail = per - FIT.labelGap;
+// The longest start of `text` that fits `maxPx` with an ellipsis after it ("…" alone when not even one letter does).
+function cut(text, maxPx, measure) {
+  let n = text.length;
+  while (n > 0 && measure(text.slice(0, n).trimEnd() + "…") > maxPx) n--;
+  return n > 0 ? text.slice(0, n).trimEnd() + "…" : "…";
+}
+
+/** The text as the axis writes it in `maxPx`: on one line, on two when that fits, else the first line filled and the rest cut with an ellipsis (a single word too wide is cut on one line). */
+export function fitLabel(text, maxPx, measure = estimate) {
+  const wrapped = wrapLabel(text, maxPx, measure);
+  if (wrapped !== null) return wrapped;
+  const words = text.split(" ");
+  if (measure(words[0]) > maxPx) return cut(text, maxPx, measure);
+  let first = words[0], i = 1;
+  while (i < words.length && measure(`${first} ${words[i]}`) <= maxPx) first += ` ${words[i++]}`;
+  const rest = words.slice(i).join(" ");
+  return rest ? `${first}\n${measure(rest) <= maxPx ? rest : cut(rest, maxPx, measure)}` : first;
+}
+
+/**
+ * What `texts` need in `per` px a category: { wrap, slot, thin }. `slot` is the width a category takes (never under `per`; wider when the
+ * labels need it and `grow` is on), `wrap` that some label goes on two lines (the last cut if it still does not fit), `thin` that the
+ * labels that overlap are hidden because the room is too small for any label to read.
+ */
+export function labelLadder(texts, per, measure = estimate, { grow = true } = {}) {
+  const avail = (s) => s - FIT.labelGap + FIT.labelSlack;
   const wide = (t) => Math.min(measure(t), FIT.labelMax); // a longer label is truncated anyway
-  if (texts.every((t) => wide(t) <= avail)) return { rotate: 0, wrap: false };
-  if (texts.every((t) => wrapLabel(t, avail, wide) !== null)) return { rotate: 0, wrap: true };
-  return { rotate: 45, wrap: false };
-}
-
-/** The longest a 45° bottom label may be in a pane `height` px tall: its height (about 71 % of its length) stays within ~40 % of the pane, within 48..labelMax. 0 = height unknown. */
-export function tiltedLabelCap(height = 0) {
-  if (!(height > 0)) return FIT.labelMax;
-  return Math.max(48, Math.min(FIT.labelMax, Math.round(height * 0.4 / Math.SQRT1_2)));
-}
-
-/** How far (px, never negative) the 45° bottom labels `texts` hang left of the plot's left edge: each hangs its length x cos 45° (plus a little for the text height) left of its tick, half a `band` per category in. Capped at `cap` per label. */
-export function tiltOverhang(texts, band, measure = estimate, cap = FIT.labelMax) {
-  let most = 0;
-  texts.forEach((t, i) => { most = Math.max(most, Math.min(measure(t), cap) * Math.SQRT1_2 + 6 - (i + 0.5) * band); });
-  return most;
+  const one = (s) => texts.every((t) => wide(t) <= avail(s));
+  if (one(per)) return { wrap: false, slot: per, thin: false };
+  if (texts.every((t) => wrapLabel(t, avail(per), wide) !== null)) return { wrap: true, slot: per, thin: false };
+  if (!grow) return avail(per) >= FIT.minLabel ? { wrap: true, slot: per, thin: false } : { wrap: false, slot: per, thin: true };
+  const twoLines = (t) => { const b = bestSplit(t, wide); return b ? Math.min(wide(t), b.widest) : wide(t); }; // the width t needs on at most two lines
+  const slot = Math.max(per, Math.min(FIT.slotMax, Math.ceil(Math.max(...texts.map(twoLines))) + FIT.labelGap));
+  return { wrap: !one(slot), slot, thin: false };
 }
 
 /** The longest an upright (rotated) bottom label may be in a pane `height` px tall: about 40% of it (an ellipsis follows; the tooltip has the full text), within 48..labelMax. 0 = height unknown. */
@@ -157,8 +185,11 @@ const CARTESIAN = new Set(["bar", "stacked", "line", "area", "combo"]);
 const pxOf = (spec) => (CARTESIAN.has(spec?.type) ? FIT.axisCharPx : FIT.charPx);
 // Takes the label ladder: the family above without a date axis (a date axis thins its own labels).
 export const ladderable = (spec) => CARTESIAN.has(spec?.type) && spec.dateLabels === undefined;
-// { rotate, wrap, per } for the bottom labels `texts` in `per` px a category.
-const ladderOf = (texts, per, measure) => ({ ...labelLadder(texts, per, measure ?? undefined), per });
+// { rotate: 0, wrap?, thin?, per } for the bottom labels `texts` in `per` px a category: `per` is the slot they get (wider than asked when they need it and `grow`); wrap and thin only when true.
+const ladderOf = (texts, per, measure, grow) => {
+  const l = labelLadder(texts, per, measure ?? undefined, { grow });
+  return { rotate: 0, ...(l.wrap ? { wrap: true } : {}), ...(l.thin ? { thin: true } : {}), per: l.slot };
+};
 
 // A spec whose bottom category axis may draw nested header rows: key tuples that line up with the categories, a vertical
 // cartesian chart, and no date axis (a date axis keeps its own thinned labels).
