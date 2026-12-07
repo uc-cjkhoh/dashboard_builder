@@ -1,14 +1,18 @@
 // Tooltip line styles + editor line model (the Tooltip flyout's editor) — pure, DOM-free (unit-tested under tests/js/).
 // A sheet's `tooltipStyle` is null or an array aligned to the lines of `tooltipText` (split on "\n"):
-// [{ font?: <TIP_FONTS key>, size?: 14|16|24, bold?: true, italic?: true, underline?: true, align?: "left"|"center"|"right", color?: <TIP_COLOURS key>,
+// [{ font?: <TIP_FONTS key>, size?: 14|16|24, bold?: true, italic?: true, underline?: true, align?: "left"|"center"|"right", color?: <TIP_COLOURS key> | "#rrggbb",
 //    runs?: [{ from, to, font?, size?, bold?, italic?, underline?, color? }] }].
 // The character keys on the line style the whole line; a run restyles the characters from..to (offsets in that line's template text, sorted, never overlapping) and overlays the line's
 // own keys, so a file without runs means exactly what it did before. `align` is a block style: it lives on the line only, never in a run.
-// Sizes come from the type scale, colours and fonts are design-token keys, so no user value is ever written into a style attribute.
+// Sizes come from the type scale, fonts and the palette colours are design-token keys. The one user value that reaches a style attribute is a custom colour, and only as a
+// strict lowercase #rrggbb (HEX_COLOUR): six hex digits, nothing else can be written, as with member colours (it is data, not a CSS literal, and does not follow the theme).
 import { LIMITS } from "../Core/validate.js";
 import { FONT_CHOICES, MS_FONT_CHOICES } from "./font-model.js";
 
 export const TIP_SIZES = [14, 16, 24];
+/** A custom colour as stored: # and six hex digits, lowercase. The only free value a tooltip style can hold, so it is tested again where it is written into CSS. */
+export const HEX_COLOUR = /^#[0-9a-f]{6}$/;
+const isColour = (v) => typeof v === "string" && (has(TIP_COLOURS, v) || HEX_COLOUR.test(v));
 /** Palette key → the CSS token it resolves to (the tooltip is DOM, so var() follows the theme). */
 export const TIP_COLOURS = { ink: "--ink", muted: "--ink-3", accent: "--accent-ink", ok: "--ok-ink", warn: "--warn-ink", dim: "--dim-ink", meas: "--meas-ink", enc: "--enc-ink" };
 /** [key, label] — the families a line can wear: the worksheet's own three and the Microsoft Typography fonts (the Label flyout's list); the default (the app's font) is "no key". */
@@ -28,7 +32,11 @@ function readChars(e, s) {
   if (e.size != null) { if (!TIP_SIZES.includes(e.size)) return `Tooltip font size must be one of ${TIP_SIZES.join(", ")}.`; s.size = e.size; }
   if (e.font != null) { if (typeof e.font !== "string" || !FONT_KEYS.has(e.font)) return "Tooltip font must be one of the listed fonts."; s.font = e.font; }
   for (const k of ["bold", "italic", "underline"]) if (e[k] != null) { if (typeof e[k] !== "boolean") return `Tooltip ${k} must be on or off.`; if (e[k]) s[k] = true; }
-  if (e.color != null) { if (typeof e.color !== "string" || !has(TIP_COLOURS, e.color)) return "Tooltip colour must be one of the palette colours."; s.color = e.color; }
+  if (e.color != null) {
+    const c = typeof e.color === "string" && /^#[0-9a-f]{6}$/i.test(e.color) ? e.color.toLowerCase() : e.color; // a file's #A1B2C3 is kept as #a1b2c3
+    if (!isColour(c)) return "Tooltip colour must be a palette colour or #rrggbb.";
+    s.color = c;
+  }
   return "";
 }
 
@@ -85,6 +93,7 @@ export function lineStyleCss(s) {
   if (s.italic === true) css.push("font-style:italic");
   if (s.underline === true) css.push("text-decoration:underline");
   if (typeof s.color === "string" && has(TIP_COLOURS, s.color)) css.push(`color:var(${TIP_COLOURS[s.color]})`);
+  else if (typeof s.color === "string" && HEX_COLOUR.test(s.color)) css.push(`color:${s.color}`); // design-lint-ignore: a user's custom colour, validated to a strict #rrggbb (HEX_COLOUR); data like a member colour, not a literal in the source
   return css.join(";");
 }
 

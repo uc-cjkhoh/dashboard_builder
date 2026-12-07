@@ -16,7 +16,9 @@ import { LIMITS } from "../Core/validate.js";
 import { tooltipHtml, parseTooltip } from "./tooltip-model.js";
 import { TIP_NUMBER_FORMATS, TIP_DATE_FORMATS, checkTooltipFormats, pruneFormats, looksDate, sampleLookup } from "./tooltip-formats.js";
 import { MAX_DECIMALS } from "../Core/sheet-schema.js";
-import { TIP_SIZES, TIP_COLOURS, TIP_COLOUR_LABELS, TIP_FONTS, lineStyleCss, toLines, fromLines, moveLine, replaceRange, retext, patchRange, selectionProps, orderRange, wordStart, wordEnd } from "./tooltip-style.js";
+import { luminance } from "./contrast.js";
+import { isHex6, normHex } from "../Core/palette-model.js";
+import { TIP_SIZES, TIP_COLOURS, TIP_COLOUR_LABELS, HEX_COLOUR, TIP_FONTS, lineStyleCss, toLines, fromLines, moveLine, replaceRange, retext, patchRange, selectionProps, orderRange, wordStart, wordEnd } from "./tooltip-style.js";
 import { tooltipControlSpecs, withTooltipSetting } from "./tooltip-behaviour-model.js";
 
 let seq = 0;
@@ -64,8 +66,18 @@ export function createTooltipEditor({ state, commit, section }) {
   const bold = flag("bold", "Bold", "B", "ws-tipedit__tog--b"), italic = flag("italic", "Italic", "I", "ws-tipedit__tog--i"), underline = flag("underline", "Underline", "U", "ws-tipedit__tog--u");
   font.classList.add("ws-tipedit__s6"); size.classList.add("ws-tipedit__s2"); // the toolbar is a grid of 11 square-button columns: each control spans whole columns (the rule is in dashboard.css)
   const styleGroup = el("div", "ws-tipedit__group"); styleGroup.setAttribute("role", "group"); styleGroup.setAttribute("aria-label", "Text style"); styleGroup.append(bold, italic, underline);
-  const colour = select("Colour", [["", "Auto colour"], ...Object.keys(TIP_COLOURS).map((k) => [k, TIP_COLOUR_LABELS[k]])], (v) => patch({ color: v || undefined }));
-  colour.classList.add("ws-tipedit__s4");
+  // Colour: a button that shows the colour in use (a dot and its name) and opens the palette: Auto, the eight palette colours, and a custom colour (the browser's picker or a #rrggbb field).
+  const colourWrap = el("div", "ws-tipedit__colourwrap ws-tipedit__s4");
+  const colour = el("button", "btn btn--ghost ws-tipedit__colourbtn"); colour.type = "button"; colour.setAttribute("aria-label", "Colour"); colour.setAttribute("aria-haspopup", "dialog"); colour.setAttribute("aria-expanded", "false");
+  const colourDot = el("span", "ws-tipedit__dot"), colourName = el("span", "ws-tipedit__colourname", "Auto colour");
+  colourDot.setAttribute("aria-hidden", "true"); colour.append(colourDot, colourName, icon("chevron", { size: 16 }));
+  const palette = el("div", "menu__list menu__list--start ws-tipedit__palette"); palette.setAttribute("role", "dialog"); palette.setAttribute("aria-label", "Text colour"); palette.hidden = true;
+  colourWrap.append(colour, palette);
+  const paintDot = (node, c) => { node.style.backgroundColor = c && HEX_COLOUR.test(c) ? c : c ? `var(${TIP_COLOURS[c]})` : ""; }; // a palette key or a validated #rrggbb: nothing else is written
+  const paintColour = (c) => { // the control shows the colour of the highlight (none = Auto colour; a mix shows Auto), as a dot and in words: never colour alone
+    colour.dataset.color = c ?? ""; paintDot(colourDot, c); colourDot.dataset.auto = String(!c);
+    colourName.textContent = !c ? "Auto colour" : TIP_COLOUR_LABELS[c] ?? c;
+  };
   const aligns = ["left", "center", "right"].map((a) => { const b = toggle(`Align ${a}`, icon(`align-${a}`, { size: 16 }), () => patch({ align: a === "left" ? undefined : a })); b.dataset.align = a; return b; });
   const alignGroup = el("div", "ws-tipedit__group"); alignGroup.setAttribute("role", "group"); alignGroup.setAttribute("aria-label", "Alignment"); alignGroup.append(...aligns);
   // Insert ▾: the drawn chart's fields, read when the menu opens
@@ -77,7 +89,7 @@ export function createTooltipEditor({ state, commit, section }) {
   const clear = el("button", "btn btn--ghost ws-tipedit__tog"); clear.type = "button"; clear.title = "Clear formatting"; clear.setAttribute("aria-label", "Clear formatting of the selected text"); clear.append(icon("clear-format", { size: 16 }));
   clear.addEventListener("click", () => { current(); const keys = collapsed() ? STYLE_KEYS : STYLE_KEYS.filter((k) => k !== "align"); patch(Object.fromEntries(keys.map((k) => [k, undefined]))); }); // alignment belongs to the line, so a highlight leaves it
   styleGroup.classList.add("ws-tipedit__s3"); alignGroup.classList.add("ws-tipedit__s3"); insertWrap.classList.add("ws-tipedit__s3");
-  bar.append(font, size, styleGroup, colour, alignGroup, insertWrap, clear);
+  bar.append(font, size, styleGroup, colourWrap, alignGroup, insertWrap, clear);
 
   // --- the text editor -----------------------------------------------------------------------------------------------------------
   const doc = el("div", "ws-tipedit__doc");
@@ -170,7 +182,7 @@ export function createTooltipEditor({ state, commit, section }) {
   const syncBar = () => {
     const pos = ({ line, off }) => { const i = Math.min(line, lines.length - 1); return { line: i, off: Math.min(off, lines[i].text.length) }; }; // the saved selection can trail an edit that shortened the text
     const l = lines[pos(sel.start).line], p = selectionProps(lines, pos(sel.start), pos(sel.end));
-    font.value = p.font ?? ""; size.value = p.size ? String(p.size) : ""; colour.value = p.color ?? "";
+    font.value = p.font ?? ""; size.value = p.size ? String(p.size) : ""; paintColour(p.color);
     for (const [b, k] of [[bold, "bold"], [italic, "italic"], [underline, "underline"]]) b.setAttribute("aria-pressed", String(!!p[k]));
     for (const b of aligns) b.setAttribute("aria-pressed", String(b.dataset.align === (l.align ?? "left")));
     clear.disabled = !lines.slice(sel.start.line, sel.end.line + 1).some((x) => x.runs?.length || STYLE_KEYS.some((k) => x[k] != null));
@@ -294,9 +306,66 @@ export function createTooltipEditor({ state, commit, section }) {
   });
   root.addEventListener("keydown", (e) => { // Esc closes the open Insert list first; the flyout's own Esc (close, which commits) takes the next one
     if (e.key === "Escape" && !menu.hidden) { e.preventDefault(); e.stopPropagation(); closeMenu(); insertBtn.focus(); }
+    else if (e.key === "Escape" && !palette.hidden) { e.preventDefault(); e.stopPropagation(); closePalette(); colour.focus(); }
   });
   const onPointer = (e) => { if (!menu.hidden && !insertWrap.contains(e.target)) closeMenu(); };
   document.addEventListener("pointerdown", onPointer);
+
+  // --- Colour palette ------------------------------------------------------------------------------------------------------------
+  // Auto, the eight palette colours (each a token), and a custom colour: the browser's picker and a #rrggbb field. A pick colours the highlighted text (the whole line with a caret), like the other
+  // toolbar controls; the picker only previews while it is open and applies when it closes. A custom colour is stored as a strict lowercase #rrggbb.
+  const tick = () => { const t = el("span", "ws-tipedit__tick"); t.setAttribute("aria-hidden", "true"); t.append(icon("check", { size: 16 })); return t; };
+  const closePalette = () => { palette.hidden = true; colour.setAttribute("aria-expanded", "false"); };
+  const applyColour = (c) => { closePalette(); current(); patch({ color: c || undefined }); };
+  let inkCtx = null;
+  const rgbOf = (css) => { // any CSS colour as drawn (rgb(), color(srgb …), oklch …) -> [r, g, b] 0..255, via a 1px canvas, or null where there is none
+    try { inkCtx ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true }); if (!inkCtx) return null; inkCtx.clearRect(0, 0, 1, 1); inkCtx.fillStyle = css; inkCtx.fillRect(0, 0, 1, 1); return [...inkCtx.getImageData(0, 0, 1, 1).data.slice(0, 3)]; } catch { return null; }
+  };
+  const inkOn = (node) => { // the tick on a swatch: dark ink on a colour lighter than the mid point of black and white (luminance 0.179, where both give the same contrast), else light ink; from the colour as drawn
+    const c = rgbOf(getComputedStyle(node).backgroundColor);
+    if (c) node.classList.toggle("is-light", luminance(`#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`) > 0.179);
+  };
+  const openPalette = () => {
+    palette.replaceChildren();
+    const now = selectionProps(lines, sel.start, sel.end).color; // undefined: none, or a mix of colours
+    const auto = el("button", "btn ws-tipedit__auto"); auto.type = "button"; auto.append(el("span", null, "Auto colour"), tick()); auto.setAttribute("aria-pressed", String(!now)); auto.title = "Automatic colour";
+    auto.addEventListener("click", () => applyColour(undefined));
+    palette.append(auto);
+    for (const k of Object.keys(TIP_COLOURS)) {
+      const b = el("button", "ws-tipedit__swatch"); b.type = "button"; b.title = TIP_COLOUR_LABELS[k]; b.setAttribute("aria-label", TIP_COLOUR_LABELS[k]); b.setAttribute("aria-pressed", String(now === k));
+      b.style.backgroundColor = `var(${TIP_COLOURS[k]})`; b.append(tick());
+      b.addEventListener("click", () => applyColour(k));
+      palette.append(b);
+    }
+    const custom = el("label", "ws-tipedit__swatch ws-tipedit__customswatch"); custom.title = "Custom colour";
+    const picker = el("input", "ws-tipedit__picker"); picker.type = "color"; picker.setAttribute("aria-label", "Pick a custom colour");
+    const own = typeof now === "string" && HEX_COLOUR.test(now) ? now : null; // the highlight already wears a custom colour
+    if (own) { picker.value = own; custom.style.backgroundColor = own; } // (an unset colour input opens on the browser's own default)
+    custom.dataset.custom = String(!!own);
+    const plus = el("span", "ws-tipedit__plus"); plus.setAttribute("aria-hidden", "true"); plus.append(icon("plus", { size: 16 }));
+    custom.append(tick(), plus, picker);
+    const hex = el("input", "input ws-tipedit__hex"); hex.type = "text"; hex.placeholder = "#rrggbb"; hex.maxLength = 7; hex.spellcheck = false; hex.autocomplete = "off"; hex.value = own ?? ""; hex.setAttribute("aria-label", "Custom colour as #rrggbb");
+    const note = el("span", "ws-tipedit__error"); note.setAttribute("role", "alert"); note.hidden = true;
+    const preview = (c) => { custom.style.backgroundColor = c; custom.dataset.custom = "true"; inkOn(custom); hex.value = c; note.hidden = true; hex.removeAttribute("aria-invalid"); };
+    picker.addEventListener("input", () => preview(picker.value));        // while the picker is open: show it, change nothing
+    picker.addEventListener("change", () => applyColour(picker.value.toLowerCase())); // closing it applies
+    hex.addEventListener("change", () => {
+      const v = hex.value.trim(); if (!v) return;
+      if (!isHex6(v)) { note.textContent = "Enter a colour as #rrggbb."; note.hidden = false; hex.setAttribute("aria-invalid", "true"); return; }
+      applyColour(normHex(v));
+    });
+    hex.addEventListener("input", () => { note.hidden = true; hex.removeAttribute("aria-invalid"); if (isHex6(hex.value) && hex.value.trim().length >= 6) { const c = normHex(hex.value); custom.style.backgroundColor = c; custom.dataset.custom = "true"; inkOn(custom); } });
+    palette.append(custom, hex, note);
+    palette.hidden = false; colour.setAttribute("aria-expanded", "true");
+    for (const b of palette.querySelectorAll(".ws-tipedit__swatch")) if (b.style.backgroundColor) inkOn(b);
+    if (own) inkOn(custom);
+    const wrap = colourWrap.getBoundingClientRect(), room = bar.getBoundingClientRect(); // starts under the button, within the toolbar's width
+    palette.style.left = `${Math.max(room.left, Math.min(wrap.left, room.right - palette.offsetWidth)) - wrap.left}px`;
+    (palette.querySelector('[aria-pressed="true"]') ?? auto).focus();
+  };
+  colour.addEventListener("click", () => { if (palette.hidden) { current(); openPalette(); } else closePalette(); });
+  const onPalettePointer = (e) => { if (!palette.hidden && !colourWrap.contains(e.target)) closePalette(); };
+  document.addEventListener("pointerdown", onPalettePointer);
 
   // --- behaviour (Show tooltips + mode, command buttons): the Format panel's rules (tooltip-behaviour-model.js), committed as they change ---------------------------
   let behavKey = null, cardKey = null; // what is drawn: a render that changes neither leaves the controls alone (an open select would close)
@@ -396,7 +465,7 @@ export function createTooltipEditor({ state, commit, section }) {
   /** Re-read what the sheet owns (a commit, a drop on the tile, the Format panel, the chart finishing a draw) without touching the editor's text, caret or history. */
   function sync() { fmtKey = null; drawBehaviour(); drawCard(); refresh(); }
   function focus() { setSel(sel.start, sel.end); }
-  function destroy() { clearTimeout(timer); document.removeEventListener("selectionchange", onSel); document.removeEventListener("pointerdown", onPointer); }
+  function destroy() { clearTimeout(timer); document.removeEventListener("selectionchange", onSel); document.removeEventListener("pointerdown", onPointer); document.removeEventListener("pointerdown", onPalettePointer); }
 
   render(); drawBehaviour(); drawCard();
   return { root, sync, focus, flush, unsaved, destroy };

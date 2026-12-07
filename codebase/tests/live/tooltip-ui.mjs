@@ -172,6 +172,10 @@ try {
     await b.click(r.x, r.y);
   };
   const tool = (label) => `document.querySelector('#ws-toolfly .ws-tipedit [aria-label=${J(label)}]')`;
+  const setColour = async (label) => { // the Colour control is a palette: open it, press the swatch (or Auto colour) by name
+    await ev(`document.querySelector('#ws-toolfly .ws-tipedit [aria-label="Colour"]').click()`);
+    await ev(`(() => { const b = [...document.querySelectorAll('#ws-toolfly .ws-tipedit__palette button')].find((x) => (x.getAttribute('aria-label') ?? x.textContent) === ${J(label)}); if (!b) throw new Error('no swatch ${label}'); b.click(); return true; })()`);
+  };
   const setSel = (label, v) => ev(`(() => { const s = ${tool(label)}; if (!s) throw new Error('no control ${label}'); s.value = ${J(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   const insert = async (name) => {
     await ev(`document.querySelector('.ws-tipedit__insertbtn').click()`);
@@ -232,7 +236,7 @@ try {
     await b.type('Total <orders.region>');
     must((await lineTexts()).join('|') === '<orders.region>|Total <orders.region>', `two lines: ${J(await lineTexts())}`);
     await focusLine(0);
-    await setSel('Font size', '24'); await setSel('Colour', 'accent'); await setSel('Font', 'serif');
+    await setSel('Font size', '24'); await setColour('Accent'); await setSel('Font', 'serif');
     for (const l of ['Bold', 'Italic', 'Underline', 'Align center']) await ev(`${tool(l)}.click()`);
     { const cl = await caretLine(); must(cl === 0, 'the toolbar gave the selection back to line 0: ' + cl + ' ' + J(await lineTexts())); }
     const css = await ev(`document.querySelector('.ws-tipedit__preview div')?.getAttribute('style')`);
@@ -361,7 +365,7 @@ try {
     { // design review: the editor with styled runs and a highlight on screen, in every scheme, at the usual width and a narrow one
       const { designProbe, formatProbe } = await import('./design-probe.mjs');
       // runs of different sizes share a baseline and so differ in top and bottom by design (the user's own content, not the editor's layout): probed with sizes alike
-      await range(0, 0, 5); await setSel('Font size', ''); await range(0, 6, 11); await setSel('Colour', 'accent'); await range(0, 0, 5);
+      await range(0, 0, 5); await setSel('Font size', ''); await range(0, 6, 11); await setColour('Accent'); await range(0, 0, 5);
       for (const [w, label] of [[1280, 'wide'], [700, 'narrow']]) {
         await b.send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false }); await settle(400);
         await shot(`tooltip-runs-${label}.png`);
@@ -455,6 +459,87 @@ try {
     must(await ev(`document.querySelector('.ws-tipedit__formats').hidden`), 'no field to format -> the section is hidden');
     await ev(`document.querySelector('.ws-tipedit__reset').click()`);
     await closeEditor();
+  });
+
+  await check('Colour is a palette: Auto and eight swatches, a custom #rrggbb (hex field or picker) colours the highlight and the chart tooltip, a bad hex is refused, Escape and an outside press close it', async () => {
+    await ev(`document.querySelectorAll('dialog[open]').forEach((d) => d.close())`); // a confirm left open by an earlier check would own the keyboard
+    await openEditor(); await setLine(0, 'Alpha beta'); await focusLine(0);
+    const btn = `document.querySelector('#ws-toolfly .ws-tipedit [aria-label="Colour"]')`, pal = `document.querySelector('#ws-toolfly .ws-tipedit__palette')`;
+    const open = async () => { await ev(`${btn}.click()`); must(await ev(`!${pal}.hidden && ${btn}.getAttribute('aria-expanded') === 'true'`), 'the palette opens'); };
+    const hexIn = `${pal}.querySelector('.ws-tipedit__hex')`;
+    const type = (v) => ev(`(() => { const h = ${hexIn}; h.value = ${J(v)}; h.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    must(await ev(`${btn}.textContent`) === 'Auto colour', 'the control reads Auto colour');
+    await open();
+    must(await ev(`${pal}.querySelectorAll('.ws-tipedit__swatch[aria-label]').length`) === 8 && await ev(`${pal}.querySelector('.ws-tipedit__auto').getAttribute('aria-pressed')`) === 'true', 'Auto colour and eight swatches, Auto pressed');
+    await shot('tooltip-palette.png');
+    await ev(`${pal}.querySelector('.ws-tipedit__swatch[aria-label="Green"]').click()`);
+    must(await ev(`${pal}.hidden`), 'a swatch closes the palette');
+    must(await ev(`${lineEl(0)}.style.color`) === 'var(--ok-ink)' && await ev(`${btn}.textContent`) === 'Green', 'the swatch colours the line and the control names it');
+    await open();
+    must(await ev(`${pal}.querySelector('.ws-tipedit__swatch[aria-label="Green"]').getAttribute('aria-pressed')`) === 'true', 'the swatch in use is pressed');
+    await type('red'); must(await ev(`!${pal}.hidden && !${pal}.querySelector('.ws-tipedit__error').hidden && ${hexIn}.getAttribute('aria-invalid') === 'true'`), 'a bad hex is refused with a message and the palette stays open');
+    must(await ev(`${lineEl(0)}.style.color`) === 'var(--ok-ink)', 'a refused hex changes nothing');
+    await type('#A1B2C3');
+    must(await ev(`${pal}.hidden`) && await ev(`${lineEl(0)}.style.color`) === 'rgb(161, 178, 195)' && await ev(`${btn}.textContent`) === '#a1b2c3', 'a valid hex colours the line (stored lowercase) and the control shows it');
+    await committed();
+    must((await showTip()).includes('color:#a1b2c3'), 'the chart tooltip carries the custom colour');
+    await open();
+    must(await ev(`${hexIn}.value`) === '#a1b2c3' && await ev(`${pal}.querySelector('.ws-tipedit__customswatch').dataset.custom`) === 'true', 'the custom colour in use is shown in the field and its swatch');
+    await ev(`(() => { const p = ${pal}.querySelector('.ws-tipedit__picker'); p.value = '#00ff7f'; p.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    must(await ev(`${lineEl(0)}.style.color`) === 'rgb(161, 178, 195)', 'the picker only previews while it is open');
+    await ev(`${pal}.querySelector('.ws-tipedit__picker').dispatchEvent(new Event('change', { bubbles: true }))`);
+    must(await ev(`${lineEl(0)}.style.color`) === 'rgb(0, 255, 127)', 'closing the picker applies the colour');
+    await open();
+    await ev(`${pal}.querySelector('.ws-tipedit__auto').click()`);
+    must(await ev(`${lineEl(0)}.style.color`) === '' && await ev(`${btn}.textContent`) === 'Auto colour', 'Auto colour clears it');
+    await open(); await key('Escape');
+    must(await ev(`${pal}.hidden`) && await ev(`!!document.querySelector('#ws-toolfly .ws-tipedit')`) , 'Escape closes the palette and leaves the flyout open');
+    await open(); await ev(`document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
+    must(await ev(`${pal}.hidden`), 'a press outside closes the palette');
+    { // a real user: highlight "Alpha", press the Colour button and the hex field, type a hex and press Enter: only the highlight takes it
+      await ev(`(() => { const t = ${lineEl(0)}.firstChild; const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, 5); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()`); await b.sleep(150);
+      const at = (sel) => ev(`(() => { const r = document.querySelector(${J(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      let p = await at('#ws-toolfly .ws-tipedit [aria-label="Colour"]'); await b.click(p.x, p.y);
+      p = await at('#ws-toolfly .ws-tipedit__hex'); await b.click(p.x, p.y);
+      must(await ev(`document.activeElement === ${pal}.querySelector('.ws-tipedit__hex')`), 'a real press put the focus in the hex field');
+      await b.type('#a1b2c3');
+      for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+      await b.sleep(200);
+      const r = await ev(`(() => { const l = ${lineEl(0)}, sp = l.querySelector('span'); return { closed: ${pal}.hidden, spans: l.querySelectorAll('span').length, text: sp?.textContent, color: sp && getComputedStyle(sp).color, tail: l.lastChild?.nodeType === 3 ? l.lastChild.textContent : null, line: l.style.color }; })()`);
+      must(r.closed && r.spans === 1 && r.text === 'Alpha' && r.color === 'rgb(161, 178, 195)' && r.tail === ' beta' && r.line === '', 'Enter applied the hex to the highlighted "Alpha" only: ' + J(r));
+    }
+    { // a swatch keeps its colour under the pointer (the button state ladder must not repaint it), and its tick is legible in every scheme
+      await ev(`${btn}.click()`);
+      const sw = await ev(`(() => { const e = ${pal}.querySelector('.ws-tipedit__swatch[aria-label="Violet"]'), r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, bg: getComputedStyle(e).backgroundColor }; })()`);
+      await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: sw.x, y: sw.y }); await b.sleep(300);
+      must(await ev(`getComputedStyle(${pal}.querySelector('.ws-tipedit__swatch[aria-label="Violet"]')).backgroundColor`) === sw.bg, 'a hovered swatch keeps its colour: ' + sw.bg);
+      await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+      for (const [scheme, look] of [['light', null], ['dark', null], ['dark', 'onedark']]) {
+        await ev(`(() => { const d = document.documentElement.dataset; ${scheme === 'light' ? 'delete d.scheme;' : "d.scheme = 'dark';"} ${look ? `d.look = ${J(look)};` : 'delete d.look;'} return true; })()`);
+        await b.sleep(1400); // the theme's colour transitions finish; the palette is rebuilt each time it opens, and reads the tick ink from the colours as drawn
+        await ev(`${btn}.click(); ${btn}.click(); true`);
+        const bad = await ev(`(() => { const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+          const lum = (css) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1); const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data; const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
+          const dark = lum(getComputedStyle(document.documentElement).getPropertyValue('--print-ink')), pale = lum(getComputedStyle(document.documentElement).getPropertyValue('--print-paper'));
+          const ratio = (a, z) => (Math.max(a, z) + .05) / (Math.min(a, z) + .05); const out = [];
+          for (const e of ${pal}.querySelectorAll('.ws-tipedit__swatch[aria-label]')) { const bg = lum(getComputedStyle(e).backgroundColor), tick = lum(getComputedStyle(e.querySelector('.ws-tipedit__tick')).color); if (ratio(bg, tick) < 3) out.push(e.getAttribute('aria-label') + ' ' + ratio(bg, tick).toFixed(2)); }
+          return out; })()`);
+        must(bad.length === 0, `${scheme}${look ? '/' + look : ''}: the tick needs 3:1 on its swatch, short on: ` + J(bad));
+      }
+      await ev(`(() => { const d = document.documentElement.dataset; delete d.scheme; delete d.look; ${btn}.click(); return true; })()`); await b.sleep(900);
+    }
+    { // design review: the open palette on screen in every scheme, wide and narrow
+      const { designProbe, formatProbe } = await import('./design-probe.mjs');
+      await open();
+      for (const [w, label] of [[1280, 'wide'], [700, 'narrow']]) {
+        await b.send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false }); await settle(400);
+        await shot(`tooltip-palette-${label}.png`);
+        const r = await designProbe(ev, '#ws-toolfly .ws-tipedit__colourwrap', { sleep: b.sleep });
+        const real = r.findings.filter((f) => !(f.rule === 'colour' && /ws-tipedit__(swatch|customswatch|dot)/.test(f.el ?? ''))); // the swatches ARE the user's colours (tokens, or their custom hex as data)
+        must(real.length === 0, `the open palette at ${w}px:\n` + formatProbe({ ...r, findings: real }));
+      }
+      await b.send('Emulation.clearDeviceMetricsOverride');
+    }
   });
 
   await check('an empty sheet offers no stale fields in Insert', async () => {

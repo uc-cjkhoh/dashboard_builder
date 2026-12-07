@@ -145,7 +145,7 @@ Nothing here reaches the server; dashboards add no endpoint
   selection: null | {...}, drill: null | {...}, pages: null | {...},
   collapsed: { rows: [key], cols: [key] },   // T03-29 collapsed crosstab headers; the key exists only once one is collapsed
   tooltipText: null | string,   // T01-19 tooltip template with <Field> placeholders (≤ 300; null = automatic)
-  tooltipStyle?: [{ font?, size?, bold?, italic?, underline?, align?, color?, runs?: [{ from, to, font?, size?, bold?, italic?, underline?, color? }] }],   // T01-19 one style per template line; `runs` restyle characters from..to inside a line (≤ 32 per line, D175); absent = unstyled
+  tooltipStyle?: [{ font?, size?, bold?, italic?, underline?, align?, color?, runs?: [{ from, to, font?, size?, bold?, italic?, underline?, color? }] }],   // T01-19 one style per template line; `color` = a palette key or a lowercase `#rrggbb` (D176); `runs` restyle characters from..to inside a line (≤ 32 per line, D175); absent = unstyled
   tooltipFormats?: { [field]: { number?, decimals?, date? } },   // T01-19 per-field tooltip formats (≤ 24 fields); absent = the view's formats
   memberColors: {},              // T01-20 { "table.column": { member: "#rrggbb" } } (format.colorRamp brand|blue|green|amber|violet, colorMin / colorMax number|null, T03-19; colorScale auto|sequential|diverging (auto only on a worksheet the user adds; every older file stores sequential), colorFullRange? bool (diverging only; absent = symmetric), colorPair default|amber-violet|green-violet, colorCentre number|null; colorSteps 0|3–9, 0 = continuous)
   title: null | string, caption: null | string, showTitle: boolean,   // P23 (null = automatic)

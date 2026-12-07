@@ -872,6 +872,29 @@ body.is-resizing-y { cursor: ns-resize; user-select: none; }
   .ws-tipedit__bar { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .ws-tipedit__bar > .ws-tipedit__s6 { grid-column: span 5; }
 }
+/* Colour: a ghost button (the outline of its neighbours' controls) with a chevron, showing a dot and the colour's name; it opens a palette on the same square grid: 4 columns of 32px with 8px between. */
+.ws-tipedit__colourwrap { position: relative; }
+.ws-tipedit__colourbtn { display: flex; align-items: center; justify-content: flex-start; gap: var(--s2); width: 100%; padding: 0 var(--s2); font-weight: 400; text-align: left; }
+.ws-tipedit__colourbtn .icon { flex: none; margin-left: auto; color: var(--ink-3); }
+.ws-tipedit__colourname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-tipedit__dot { flex: none; width: var(--s4); height: var(--s4); border: 1px solid var(--line-2); border-radius: var(--r); }
+.ws-tipedit__dot[data-auto="true"] { display: none; } /* Auto colour says so in words: no dot, so the label has the room */
+.ws-tipedit__palette { grid-template-columns: repeat(4, var(--ctl-h)); gap: var(--s2); padding: var(--s2); min-width: 0; }
+.ws-tipedit__auto { grid-column: 1 / -1; justify-content: space-between; }
+.ws-tipedit__swatch { position: relative; display: grid; place-items: center; width: var(--ctl-h); height: var(--ctl-h); padding: 0; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface-2); color: var(--print-paper); cursor: pointer; }
+.ws-tipedit__swatch.is-light { color: var(--print-ink); }
+.ws-tipedit__swatch[aria-pressed="true"], .ws-tipedit__customswatch[data-custom="true"] { outline: 2px solid var(--ink); outline-offset: 2px; } /* the chosen colour: a ring and a tick, not colour alone */
+.ws-tipedit__tick, .ws-tipedit__plus { grid-area: 1 / 1; }
+.ws-tipedit__tick { display: grid; visibility: hidden; }
+.ws-tipedit__auto .ws-tipedit__tick { color: var(--ink); }
+.ws-tipedit__auto[aria-pressed="true"] .ws-tipedit__tick, .ws-tipedit__swatch[aria-pressed="true"] .ws-tipedit__tick, .ws-tipedit__customswatch[data-custom="true"] .ws-tipedit__tick { visibility: visible; }
+.ws-tipedit__plus { display: grid; }
+.ws-tipedit__customswatch[data-custom="true"] .ws-tipedit__plus { display: none; }
+.ws-tipedit__customswatch { color: var(--ink-2); } /* unset: a plain square that the browser's picker sits over; set: the chosen colour, with a tick */
+.ws-tipedit__customswatch:has(:focus-visible) { background-image: linear-gradient(color-mix(in srgb, var(--ink) 12%, transparent), color-mix(in srgb, var(--ink) 12%, transparent)); } /* the picker itself is invisible: its swatch shows the keyboard focus, as every control does (buttons.css: a neutral wash, no outline) */
+.ws-tipedit__picker { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; background: none; opacity: 0; cursor: pointer; }
+.ws-tipedit__hex { grid-column: span 3; width: 100%; font-family: var(--font-mono); }
+.ws-tipedit__palette .ws-tipedit__error { grid-column: 1 / -1; }
 .ws-tipedit__group { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s2); } /* three squares across three columns: the same 8px between them as between the bar's controls */
 .ws-tipedit__tog { padding: var(--s1) var(--s2); min-width: 0; width: 100%; } /* one column wide: a square (--ctl-h) */
 .ws-tipedit__tog[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }

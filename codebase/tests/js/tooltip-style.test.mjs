@@ -19,7 +19,7 @@ test("checkTooltipStyle: null/empty -> null; trims defaults and trailing blanks"
 test("checkTooltipStyle rejects bad shapes, sizes, colours, too many lines", () => {
   assert.equal(checkTooltipStyle("x").ok, false);
   assert.equal(checkTooltipStyle([{ size: 13 }]).ok, false);
-  assert.equal(checkTooltipStyle([{ color: "#ff0000" }]).ok, false);
+  for (const bad of ["#fff", "red", "#12345g", "#123456;x", "ff0000", " #ff0000", "#ff00000", "var(--ink)", "#ff0000;background:url(x)"]) assert.equal(checkTooltipStyle([{ color: bad }]).ok, false, bad);
   assert.equal(checkTooltipStyle([{ color: "__proto__" }]).ok, false);
   assert.equal(checkTooltipStyle([{ bold: "yes" }]).ok, false);
   assert.equal(checkTooltipStyle(Array.from({ length: LIMITS.tooltipLines + 1 }, () => ({ bold: true }))).ok, false);
@@ -35,6 +35,14 @@ test("tooltipHtml without a style is unchanged; with a style wraps each line", (
 test("a style never lets user text into the style attribute", () => {
   const h = tooltipHtml("x", lookupFrom({}), [{ size: "24;x:y", color: "red;background:url(x)" }]);
   assert.ok(!h.includes("url") && !h.includes("x:y"));
+});
+test("a custom colour is a strict #rrggbb: stored lowercase, written into CSS only after it is tested again", () => {
+  assert.deepEqual(checkTooltipStyle([{ color: "#A1B2C3" }]).value, [{ color: "#a1b2c3" }]);
+  assert.deepEqual(checkTooltipStyle([{ color: "ink", runs: [{ from: 0, to: 1, color: "#00FF7F" }] }], "ab").value, [{ color: "ink", runs: [{ from: 0, to: 1, color: "#00ff7f" }] }]);
+  assert.equal(lineStyleCss({ color: "#a1b2c3" }), "color:#a1b2c3");
+  assert.equal(lineStyleCss({ color: "accent" }), "color:var(--accent-ink)");
+  for (const bad of ["#fff", "red", "#a1b2c3;x:y", "#a1b2c", "#A1B2C3", "url(x)"]) assert.equal(lineStyleCss({ color: bad }), "", bad); // lineStyleCss does not trust its caller: an upper-case or longer value is not written
+  assert.equal(tooltipHtml("x", lookupFrom({}), [{ color: "#a1b2c3" }]), `<span style="color:#a1b2c3">x</span>`);
 });
 test("toLines / fromLines round-trip text and style", () => {
   const lines = toLines("A\n<f>", [{ bold: true }]);
@@ -66,6 +74,7 @@ test("insertField drops <name> at the caret within the 300-character total", () 
 test("workbook round-trips tooltipStyle; bad style is dropped with an issue; old files lack it", () => {
   const issues = [];
   assert.deepEqual(sanitizeSheet({ tooltipText: "a\nb", tooltipStyle: [{ bold: true }] }, "S", issues).tooltipStyle, [{ bold: true }]);
+  assert.deepEqual(sanitizeSheet({ tooltipText: "a", tooltipStyle: [{ color: "#A1B2C3" }] }, "S", issues).tooltipStyle, [{ color: "#a1b2c3" }]); // a custom colour survives an import, lowercased
   assert.deepEqual(issues, []);
   assert.equal(sanitizeSheet({ tooltipText: "a" }, "S", issues).tooltipStyle, undefined);
   assert.deepEqual(issues, []);
