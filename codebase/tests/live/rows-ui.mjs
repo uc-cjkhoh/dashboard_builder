@@ -212,7 +212,7 @@ try {
     must(await ev(`${dlgSel}.querySelector('.rows-dialog__notes').hidden`), 'no notes when everything applied');
     await closeDlg();
   });
-  await check('View data of a selected mark: adds a bound = on the mark, even when the action is Exclude', async () => {
+  await check('the selection card lists the mark and has no View data button', async () => {
     const pt = await ev(`(() => { const host = document.querySelector('#ws-chart'); const el = [...host.querySelectorAll('*')].find((n) => window.echarts.getInstanceByDom(n)); const inst = window.echarts.getInstanceByDom(el);
       const r = inst.getDom().getBoundingClientRect(); const [px, py] = inst.convertToPixel({ seriesIndex: 0 }, [5, 'EU']); return { x: r.left + px, y: r.top + py }; })()`);
     // the filter operator popup and the export menu stay open after a pick; a real click on a mark would only dismiss them, so close them first
@@ -221,19 +221,15 @@ try {
     await waitFor(`!document.querySelector('.ctx-menu') && document.querySelector('.ws-export .menu__list').hidden`, 'menus closed');
     await b.click(pt.x, pt.y);
     await waitFor(`document.querySelector('.ws-select--card') !== null`, 'selection chip');
-    const label = await ev(`document.querySelector('.ws-select__row').textContent`);
+    const label = await ev(`document.querySelector('.ws-select__what').textContent`);
     must(/region.*EU/.test(label), `chip: ${label}`);
-    await ev(`[...document.querySelectorAll('.ws-select__btn')].find((x) => x.textContent === 'Exclude').click()`); // the action must not leak into the rows
-    await waitFor(`document.querySelector('.ws-select__btn.is-active')?.textContent === 'Exclude'`, 'exclude active');
     await shot('rows-chip-light.png');
-    rowReqs.length = 0;
-    await ev(`[...document.querySelectorAll('.ws-select__btn')].find((x) => x.textContent.trim() === 'View data').click()`);
-    const q = await waitReq(1);
-    must(J(q.filters) === J([{ column: 'region', op: 'notin', value: '', values: ['APAC', 'US'] }, { column: 'region', op: '=', value: 'EU', values: null }]), `filters: ${J(q.filters)}`);
-    await waitFor(`${dlgSel} !== null && ${dlgSel}.querySelectorAll('tbody tr').length === 3`, 'rows');
-    must((await ev(`${dlgSel}.querySelector('.rows-dialog__title').textContent`)).startsWith('Rows of shop.orders behind orders.region'), 'title names the table and the mark');
-    await shot('rows-view-light.png');
-    await closeDlg();
+    must(await ev(`![...document.querySelectorAll('.ws-select--card .ws-select__btn')].some((x) => x.textContent.trim() === 'View data')`), 'the card has no View data (it lives in the Export menu and the tooltip)');
+    await ev(`[...document.querySelectorAll('.ws-select__btn')].find((x) => x.textContent === 'Exclude').click()`);
+    await waitFor(`document.querySelector('.ws-select--card') === null`, 'the card closes once Exclude is chosen (D186)');
+    must(await ev(`(async () => (await import('/features/Core/store.js')).activeWorksheet().sheet.selection?.action === 'exclude')()`), 'closing the card kept the Exclude');
+    await ev(`(async () => { const st = await import('/features/Core/store.js'); const w = st.activeWorksheet(); st.updateSheet(w.id, { ...w.sheet, selection: null }); return true; })()`);
+    await settle();
   });
   await check('a truncated read says so; notes show for what could not be applied', async () => {
     rowsReply = { json: { ...ROWS, truncated: true, limit: 3 } };

@@ -272,14 +272,14 @@ export function buildPlan(sheet, periodRange, ctx, { crossFilter = null } = {}) 
   const joins = buildJoins(base, involved.slice(1), ctx);
   if (joins === null) return null;
   const [db, table] = splitKey(base);
-  // A click selection with an action (keep/exclude) becomes a bound-parameter filter — but only when its table
-  // is already in the query, so it never forces an unresolved join. keep -> `col = value`, exclude -> `col != value`.
+  // A click selection with an action (keep/exclude) becomes bound-parameter filters — but only when its tables
+  // are already in the query, so it never forces an unresolved join. keep -> `col = value` per key, exclude -> `col != value` (one key) or one `NOT (a = x AND b = y)` (several).
   // A dashboard's selection (crossFilter) is the same bound `=` on the same terms, and takes that one slot: it replaces
   // the worksheet's own selection when its table is in the query, and is simply not sent when it isn't.
   const sel = sheet.selection;
   const crossApplies = Boolean(crossFilter) && involved.includes(keyOf(crossFilter.db, crossFilter.table));
   const selFilters = crossApplies ? [selectionFilter(crossFilter, "=")]
-    : selectionFilterList(sel, involved, keyOf); // one bound filter per mark of the selection that is on Keep only / Exclude (D180)
+    : selectionFilterList(sel, involved, keyOf, joins.some((j) => j.aggregate)); // Keep only: one `=` per key of the mark; Exclude: one `NOT (… AND …)` for the whole mark (D184)
   // Shared filters: applied when their table is already in the query (never forcing a join).
   const shared = ctx.sharedFilters.map(pv).filter((f) => checkFilter(f).state === "ok" && involved.includes(keyOf(f.db, f.table))).map(toFilter).filter(Boolean);
   // Pages: the current member as a bound `=` filter, only when its table is already in the query.

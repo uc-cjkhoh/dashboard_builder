@@ -177,8 +177,9 @@ try {
   const walkTo = async (from, to, steps = 14) => { for (let i = 1; i <= steps; i++) { await mv(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps); await b.sleep(25); } };
   const away = async () => { await mv(5, 5); await b.sleep(900); }; // outside the chart, past the hide delay
   const btnXY = (label) => ev(`(() => { const x = [...document.querySelectorAll('.ws-chart-canvas button')].find((e) => e.textContent === ${J(label)}); if (!x) return null; const r = x.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-  const chip = () => ev(`(() => { const c = document.querySelector('.ws-select--card'); return c ? { text: c.querySelector('.ws-select__row')?.textContent, active: [...c.querySelectorAll('.ws-select__btn.is-active')].map((x) => x.textContent) } : null; })()`);
-  const clearSel = async () => { await ev(`document.querySelector('.ws-select--card .iconbtn[aria-label="Clear selection"]')?.click()`); await settle(400); };
+  // The selection as the sheet holds it: a Keep only / Exclude closes its card (D186), so the card can no longer tell what is selected.
+  const chip = () => ev(`(async () => { const s = (await import('/features/Core/store.js')).activeWorksheet().sheet.selection; if (!s) return null; const m = (s.marks?.[0]) ?? {}; return { text: (m.name ?? '') + ' ' + (m.text ?? s.label), active: s.action === 'keep' ? ['Keep only'] : s.action === 'exclude' ? ['Exclude'] : [], card: !!document.querySelector('.ws-select--card') }; })()`);
+  const clearSel = async () => { await ev(`(async () => { const st = await import('/features/Core/store.js'); const w = st.activeWorksheet(); st.updateSheet(w.id, { ...w.sheet, selection: null }); return true; })()`); await settle(400); };
   const clickMark = async (k, si = 0) => { const p = await markXY(k, si); await mv(p.x, p.y); await b.click(p.x, p.y); await settle(500); await b.sleep(200); return p; };
   const enterTip = async (from) => { // from the mark onto the tooltip, as a person would
     const t = await shown(); must(t, 'a tooltip to reach'); await walkTo(from, { x: t.x + 12, y: t.y + 12 }); await b.sleep(700); // longer than the hide delay
@@ -254,7 +255,7 @@ try {
     const q0 = queries.length;
     await clickBtn('Keep only');
     const c = await chip();
-    must(c && /region.*EU/.test(c.text) && J(c.active) === J(['Keep only']), 'selection with Keep only: ' + J(c));
+    must(c && /region.*EU/.test(c.text) && J(c.active) === J(['Keep only']) && !c.card, 'selection with Keep only, and no card (D186): ' + J(c));
     must(!(await shown()), 'the tooltip is dismissed');
     must(queries.length > q0 && J(lastQuery()).includes('"EU"'), 'the view re-queried for EU: ' + J(lastQuery()).slice(0, 300));
     await clearSel(); await settle(500);
@@ -271,6 +272,7 @@ try {
     await clickBtn('View data');
     await waitFor(`!!document.querySelector('dialog.rows-dialog[open]')`, 'rows dialog');
     must(rowReqs.length === r0 + 1 && J(rowReqs.at(-1)).includes('APAC'), 'rows of that mark: ' + J(rowReqs.at(-1)).slice(0, 300));
+    must(rowReqs.at(-1).filters.some((f) => f.column === 'region' && f.op === '=' && f.value === 'APAC'), 'a bound = on the mark: ' + J(rowReqs.at(-1).filters));
     must((await chip()) === null, 'View data does not select the mark');
     await shot('view-data');
     await ev(`document.querySelector('dialog.rows-dialog[open] [aria-label="Close"], dialog.rows-dialog[open] .iconbtn')?.click()`);

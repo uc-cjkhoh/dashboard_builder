@@ -97,13 +97,13 @@ test("field names: one right-aligned label per row in the gutter, the innermost 
   assert.equal(n[1].y, (200 + 220 - NEST_GAP) / 2); // the axis labels' row
   assert.equal(byKind(nestElements(nestPlan(tuples, 40), geo, C), "n").length, 0); // no names: none drawn
 });
-test("every second span of the outermost row is shaded behind the chart, from the plot's top through the rows", () => {
+test("every second span of the outermost row is shaded on the axis only, from the axis line through the rows, never into the plot", () => {
   const b = byKind(nestElements(nestPlan(tuples, 40), { ...geo, top: 20 }, C), "b");
   assert.equal(b.length, 1); // APAC, the second of three
   assert.equal(b[0].shape.x, 40 + 160);
   assert.equal(b[0].shape.width, 160);
-  assert.equal(b[0].shape.y, 20);
-  assert.equal(b[0].shape.height, 220 + NEST_ROW - 20);
+  assert.equal(b[0].shape.y, 200); // geo.axisY, not geo.top (20)
+  assert.equal(b[0].shape.height, 220 + NEST_ROW - 200);
   assert.ok(b[0].z < 0 && b[0].style.fill === C.grid);
 });
 test("the automatic X title (the field names joined) goes when the rows name the fields, with its room", () => {

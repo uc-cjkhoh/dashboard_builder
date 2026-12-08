@@ -38,5 +38,5 @@ Chart, authoring and formatting work not yet built. Format: [index.md](index.md#
 ## Beginner-test follow-ups (filters and dates)
 
 - **Relative-date filters** (`in the last 30 days` as a filter pill) still count from today; only the Dates tool counts from the field's latest day.
-- **Keep only on the Filters tile** shows a pill and count but cannot be edited there (change it from the selection bar).
+- **Keep only on the Filters tile** shows a pill and count but cannot be edited there (change it from the selection card).
 - **Empty `=` on reload:** could not reproduce a drop in `sanitizeSheet`; both empty `=` and empty `in` are kept and covered by a test. If it still happens, it is in a path outside `workbook-model.js`.

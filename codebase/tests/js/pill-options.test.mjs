@@ -60,7 +60,10 @@ test("a percentile aggregation adds its percent box right after the aggregations
 test("filterSummary reads the operand compactly", () => {
   assert.equal(filterSummary({ op: "=", value: "EU" }), "EU");
   assert.equal(filterSummary({ op: "between", values: ["1", "9"] }), "1 – 9");
-  assert.equal(filterSummary({ op: "in", values: ["a", "b", "c"] }), "3");
+  assert.equal(filterSummary({ op: "in", values: ["a", "b", "c"] }), "a +2");
+  assert.equal(filterSummary({ op: "notin", values: ["a"] }), "a");
+  assert.equal(filterSummary({ op: "in", values: [""] }), "—"); // the empty member reads as in the checklist
+  assert.equal(filterSummary({ op: "in", values: ["", "b"] }), "— +1");
   assert.equal(filterSummary({ op: "in", values: [] }), "");
   assert.equal(filterSummary({ op: "top", value: "5" }), "5");
   assert.equal(filterSummary({ op: "top", value: "5", bottom: true }), "5");

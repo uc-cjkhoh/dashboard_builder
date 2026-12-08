@@ -150,8 +150,7 @@
 
 
 
-/* Click-to-filter selection chip: a thin bar under the shelves showing the clicked mark and its
-   Keep only / Exclude / clear actions. */
+/* Click-to-filter selection: the base chip styles the card below also builds on (Keep only / Exclude / clear). */
 .ws-select {
   display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap;
   padding: var(--s2) var(--s2); font-size: var(--fs-body);
@@ -166,21 +165,24 @@
 .ws-select__btn:hover { background: var(--surface-2); }
 .ws-select__btn.is-active { background: var(--enc-ink); color: var(--on-ink); border-color: var(--enc-ink); }
 .ws-select .iconbtn:hover { color: var(--accent); background: transparent; }
-/* The clicked mark as a card at the click (D180): a header, one row per dimension value of the mark (field over value, then its own Keep only / Exclude), a footer of whole-mark actions. Fixed to the window (placed in dashboards.js placeSelectionCard); the page behind keeps its layout. */
+/* The clicked mark as a card at the click (D180, D184): a header, the dimension values of the mark (field over value), a footer of actions for the whole mark. Fixed to the window (placed in dashboards.js placeSelectionCard); the page behind keeps its layout.
+   One inset all round (--s4): the rows and the footer pad 16px on every side, and the header gives its close button's own 8px back, so the icon on the left and the ✕ on the right both sit 16px from the edge and the section dividers are centred between their neighbours. */
 .ws-select--card { position: fixed; z-index: 30; display: grid; gap: 0; width: 320px; max-width: calc(100vw - 2 * var(--s4)); padding: 0; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--elev-8); color: var(--ink); font-size: var(--fs-body); }
-.ws-select--card :is(.ws-select__head, .ws-select__row, .ws-select__foot) { padding: var(--s2) var(--s4); }
-.ws-select__head { display: flex; align-items: center; gap: var(--s2); border-bottom: 1px solid var(--line); }
+.ws-select--card :is(.ws-select__rows, .ws-select__foot) { padding: var(--s4); }
+.ws-select__head { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s2) var(--s2) var(--s4); border-bottom: 1px solid var(--line); }
 .ws-select__head .ws-select__icon { color: var(--enc-ink); }
 .ws-select__title { flex: 1; min-width: 0; font-weight: 600; }
-.ws-select__rows { display: grid; }
-.ws-select__row { display: grid; gap: var(--s2); border-bottom: 1px solid var(--line); }
-.ws-select__what { display: grid; min-width: 0; }
-.ws-select__field { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-select__value { font-weight: 600; overflow-wrap: anywhere; }
-.ws-select__acts, .ws-select__foot { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.ws-select--card .ws-select__btn { display: inline-flex; align-items: center; gap: var(--s1); color: var(--ink); background: var(--surface); border-color: var(--line-2); }
+.ws-select__rows { display: grid; gap: var(--s2); }
+.ws-select__what { display: flex; align-items: baseline; gap: var(--s2); min-width: 0; } /* one line per value: field (muted) then value (bold) */
+.ws-select__field { flex: 0 1 auto; max-width: 50%; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-select__field:only-child { flex: 1 1 auto; max-width: none; color: inherit; font-weight: 600; } /* a mark with no named field: its label is the whole line */
+.ws-select__value { flex: 1 1 0; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ws-select__foot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); border-top: 1px solid var(--line); }
+.ws-select__foot > :last-child:nth-child(odd) { grid-column: 1 / -1; } /* a lone last action takes the full width, so the grid stays square on both sides */
+.ws-select--card .ws-select__btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); min-height: var(--ctl-h); height: auto; padding: var(--s1) var(--s2); color: var(--ink); background: var(--surface); border-color: var(--line-2); }
 .ws-select--card .ws-select__btn:hover { background: var(--surface-2); }
 .ws-select--card .ws-select__btn.is-active { background: var(--enc-ink); color: var(--on-ink); border-color: var(--enc-ink); }
+.ws-select--card .ws-select__btn:disabled { color: var(--ink-3); background: var(--surface); cursor: not-allowed; }
 .ws-select--card .ws-select__btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .ws-select__foot:empty { display: none; }
 
@@ -605,8 +607,8 @@
 .ws-toolpanel__zone > .ws-pill--filter { flex: 1 1 100%; }
 .ws-pill--filter { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--s1) var(--s2); padding-block: var(--s2); white-space: normal; }
 .ws-pill--filter .ws-pill__text { max-width: none; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-.ws-pill--filter .ws-pill__field { display: block; }
-.ws-pill--filter .ws-pill__cond { display: block; font-weight: 400; }
+.ws-pill--filter .ws-pill__field { display: inline; } /* one short line: field (bold) then how and which values (muted) */
+.ws-pill--filter .ws-pill__cond { display: inline; font-weight: 400; color: var(--ink-3); }
 .ws-pill--filter .ws-pill__badge { grid-column: 1 / -1; justify-self: start; }
 .ws-pill--filter .iconbtn { margin-top: var(--s1); }
 /* The chart card's "show" switchers (one per slot with choices), under the view bar. */
@@ -647,8 +649,9 @@
 .ws-filtercards { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: flex-start; }
 .ws-fcard { display: grid; gap: 4px; min-width: 150px; max-width: 280px; padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
 .ws-fcard.is-invalid { border-style: dashed; border-color: var(--danger-line); }
-.ws-fcard__head { display: flex; align-items: center; gap: var(--s1); }
-.ws-fcard__name { flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-fcard__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); } /* a narrow card wraps its operator and badge under the name, never squeezes the name away */
+.ws-fcard__head > .iconbtn:last-child { margin-left: auto; }
+.ws-fcard__name { flex: 0 1 auto; min-width: 64px; max-width: 100%; font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-fcard__body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); font-size: var(--fs-body); }
 .ws-fcard__op { color: var(--ink-3); }
 .ws-fcard__list { display: grid; gap: 4px; max-height: 96px; overflow: auto; font-size: var(--fs-body); }

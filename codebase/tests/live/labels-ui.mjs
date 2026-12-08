@@ -204,6 +204,16 @@ try {
     await setSheet(base); await settle();
   });
 
+  await check('filter cards design probe: a not in card and a contains card, light / dark / One Dark (D185)', async () => {
+    await setSheet(`s.filters = [{ db: 'shop', table: 'orders', column: 'region', category: 'text', op: 'notin', values: ['APAC'] }, { db: 'shop', table: 'orders', column: 'region', category: 'text', op: 'contains', value: 'E' }]`);
+    await waitFor(`document.querySelectorAll('.ws-fcard').length === 2 && document.querySelectorAll('.ws-fcard__item').length === 5`, 'two cards');
+    const { designProbe, formatProbe } = await import('./design-probe.mjs');
+    const r = await designProbe(ev, '.ws-filtercards', { sleep: b.sleep });
+    console.log('filter cards probe: ' + (r.findings.length ? '\n' + formatProbe(r) : 'no findings'));
+    await b.screenshot(join(SHOTS, 'filter-cards-probe.png'));
+    await setSheet(base); await settle();
+  });
+
   await check('a saved-workbook round trip keeps labels and the unlabelled sheet unchanged (field settings)', async () => {
     const saved = await ev(`(async () => { const wb = await import('/features/Workbook/workbook-model.js'); const st = await import('/features/Core/store.js');
       const j = JSON.parse(JSON.stringify(wb.serializeWorkbook({ entities: new Map(), relationships: new Map(), tabs: [], active: null, fieldMeta: st.fieldMeta })));

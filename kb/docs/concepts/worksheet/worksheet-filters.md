@@ -13,16 +13,16 @@ Each Filters pill is a column + operator + value. A new filter on a **text** fie
 - **Excluding each other:** two applied filters on one field (`=`, `in`, `not in`) that cannot both be true warn on both pills (tooltip + warning icon) and in the line under the view: "These two filters on orders.status exclude each other."
 - **Empty result:** when filters, a date range, pages, a drill level or a Keep only / Exclude selection are in play the chart says "No rows match the filters."; otherwise "No data for these fields."
 - **Top N** outside 1–1000 is refused (not applied) with "Top N must be 1–1000." on the pill. A measure filter's badge groups thousands ("≥ 1,000,000").
-- **Keep only / Exclude** shows on the Filters tile: one pill per key of the selected mark that has an action, with a **Selected mark** badge ("Exclude orders.region = EU"); ✕ on a pill takes only that action off ([D180](../../decisions/decisions-filters.md)). It is still the selection, not a saved filter.
-- **The flyout's rows** ([D181](../../decisions/decisions-filters.md)): each filter is one full-width pill: the field in bold, then how it filters and its values on the next line (wrapping, never cut off). A shared filter carries **All dashboards**.
+- **Keep only / Exclude** shows on the Filters tile as **one** pill for the whole selected mark, with a **Selected mark** badge (the pair as one thing: "orders.region = EU and orders.channel = app excluded" or "kept only"; one key reads "orders.region is not EU"); below the pills the flyout also lists each key of the mark as a **checkbox list** ([D187](../../decisions/decisions-filters.md); except a several-key Exclude, which stays this one line); ✕ on the pill takes the action off (the card is closed once an action is chosen, so the pill is where the filter is removed, D186; [D180](../../decisions/decisions-filters.md), [D184](../../decisions/decisions-filters.md)). It is still the selection, not a saved filter.
+- **The flyout's rows** ([D181](../../decisions/decisions-filters.md), [D185](../../decisions/decisions-filters.md)): each filter is one short pill line: the field in bold, then how it filters and its values in grey (`region in EU +2`: the first value and how many more; wrapping, never cut off). A shared filter carries **Shared**.
 - A pill's menu inside the Filters flyout opens beside the flyout, never over its editor.
  Every value is a **bound typed parameter** ([golden rule 3](../../development/coding-standards.md#3-bind-every-value-bound-every-result)).
 
 | Operator | Control | Binding |
 |---|---|---|
 | `= != > >= < <=` | single value, ≤ 1000 characters | bound as the **column's type** (below) |
-| `in` | multi-select from a **bounded distinct-values** query (`GET …/columns/{col}/distinct`; the editor asks for 201 and shows 200) | `Array(Float64)` / `Array(String)` / `Array(UInt8)` by type; ≤ 500 values |
-| `not in` (Exclude) | the same multi-select as `in` | `(col NOT IN {p:Array(…)} OR isNull(col))` — same arrays and ≤ 500 limit. **Rows where the column is NULL are kept** (a bare `NOT IN` would drop them, three-valued logic). Single-value `!=` still drops NULLs |
+| `in` | checkbox list (cards) / multi-select (pill popup) from a **bounded distinct-values** query (`GET …/columns/{col}/distinct`; the editor asks for 201 and shows 200) | `Array(Float64)` / `Array(String)` / `Array(UInt8)` by type; ≤ 500 values |
+| `not in` (Exclude) | the same list as `in` (cards: ticked = every member but its own, D187) | `(col NOT IN {p:Array(…)} OR isNull(col))` — same arrays and ≤ 500 limit. **Rows where the column is NULL are kept** (a bare `NOT IN` would drop them, three-valued logic). Single-value `!=` still drops NULLs |
 | `between` | two bounds, From ≤ To | two typed parameters |
 | `contains` / `starts with` / `ends with` (P30, text fields) | text, ≤ 1000 characters | bound `String`: `positionCaseInsensitiveUTF8(col, p) > 0` / `startsWith(lowerUTF8(col), lowerUTF8(p))` / `endsWith(…)` — case-insensitive, no LIKE pattern, nothing to escape |
 | `in the` — relative date (P30, date fields) | a period preset (last 7 / 28 / 30 / 90 days, this / last month, quarter, year) | resolved in the browser to a bound `between` over whole days (`serverFilter`) |
@@ -80,7 +80,7 @@ A row filter cuts rows before grouping; a **measure filter** cuts whole groups a
 ### Filter cards (P30)
 
 - Under the title, each of the sheet's filters — and the shared ones — shows as a card.
-- An `in` / `not in` filter is a **checkbox list** of the bounded distinct values (a `not in` card is labelled "not in"). Other filters show their own editor.
+- An `in` / `not in` filter (and a text `=` / `!=` with a value) is a **checkbox list** of the bounded distinct values, **ticked = in the view** ([D187](../../decisions/decisions-filters.md)): Keep ticks its values, Exclude ticks every member except its own and its head says **Exclude**; ticking edits the filter live (Keep stays `in` over the ticked values, Exclude `not in` over the unticked; `=` / `!=` become the list). In Exclude mode the empty member is ticked and disabled, since `not in` keeps those rows. The flyout adds a card per key of a Keep only / Exclude **Selected mark**: a tick turns the mark into ordinary saved filters. Other filters show their own editor. A card's head is the field, its operator in grey (none for `in` or `top`) and **Shared** where it applies, then ✕ ([D185](../../decisions/decisions-filters.md)).
 - Cards and the Filters tool edit the same objects, so they always agree.
 - ⋯ → **Show filter cards** hides them (`sheet.showFilterCards`).
 - The operator list follows the field type (`opsFor`).
@@ -88,7 +88,7 @@ A row filter cuts rows before grouping; a **measure filter** cuts whole groups a
 ### Shared filters (P40)
 
 - **Sharing.** A filter's **Apply on every dashboard** tick (in its context popup) moves it to the workbook's shared list (`sharedFilters`, at most **4**). Unticking moves it back to this dashboard.
-- **Everywhere at once.** A shared filter shows on every dashboard's Filters tool with an **All dashboards** badge; editing it anywhere changes it everywhere.
+- **Everywhere at once.** A shared filter shows on every dashboard's Filters tool with a **Shared** badge; editing it anywhere changes it everywhere.
 - **Applied only where its table is already in the view** — it never forces a join. Where it isn't, the tool and the chart card's info line say so ("customers.country: shared, but not applied here — its table isn't in this view.").
 - The histogram doesn't apply shared filters; a box plot does, like any chart.
 

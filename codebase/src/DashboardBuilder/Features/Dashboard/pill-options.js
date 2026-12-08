@@ -46,7 +46,7 @@ export function markGrid(slots, cols = 3) {
 /** The operand of a filter, short enough to sit in its pill ("" when none is set yet). */
 export function filterSummary(f) {
   if (f.param) return "parameter";
-  if (f.op === "in" || f.op === "notin") return f.values?.length ? String(f.values.length) : "";
+  if (f.op === "in" || f.op === "notin") { const n = f.values?.length ?? 0; const first = f.values?.[0] === "" || f.values?.[0] == null ? "—" : String(f.values[0]); return n ? (n === 1 ? first : `${first} +${n - 1}`) : ""; } // "EU" or "EU +2": which values, not only how many
   if (f.op === "between") return f.values?.some((v) => String(v ?? "").trim()) ? `${f.values[0] ?? ""} – ${f.values[1] ?? ""}` : "";
   if (f.op === "top") return String(f.value ?? "");
   return String(f.value ?? "");

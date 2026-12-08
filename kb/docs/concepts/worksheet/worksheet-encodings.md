@@ -9,7 +9,7 @@ Base worksheet: [worksheet.md](worksheet.md). Marks and colours: [worksheet-mark
 
 ## At a glance
 
-- **Click-to-filter** selects the mark, then a card at the click offers Keep only / Exclude for each of its dimension values, and View data.
+- **Click-to-filter** selects the mark, then a card at the click lists the mark's dimension values, then offers one Keep only / Exclude for the mark as a whole.
 - **Drill** walks an ordered same-table hierarchy. **Pages** steps one dimension one member at a time.
 - **Date range** is a filter with an optional comparison period.
 
@@ -17,9 +17,9 @@ Base worksheet: [worksheet.md](worksheet.md). Marks and colours: [worksheet-mark
 
 Clicking a chart mark **selects** its primary-dimension value into `sheet.selection`. Code: `chart.js` forwards the ECharts click; `selectHandler` / `toggleSelection` map `dataIndex` → the raw value.
 
-A **selection card** (`.ws-select--card`, [D180](../../decisions/decisions-filters.md#d180--the-clicked-mark-is-a-card-at-the-click-with-keep-only--exclude-for-each-of-its-dimension-values)) opens beside the click, one row per dimension value the mark holds (the primary first; `markKeys` in `render-handlers.js` reads the rest from the result row):
+A **selection card** (`.ws-select--card`, [D180](../../decisions/decisions-filters.md#d180--the-clicked-mark-is-a-card-at-the-click-with-keep-only--exclude-for-each-of-its-dimension-values)) opens beside the click, the dimension values the mark holds as one short line each, the bare column in grey then the value in bold (`region  EU`; the primary first; `markKeys` in `render-handlers.js` reads the rest from the result row):
 
-- **Keep only** → `col = value` · **Exclude** → `col != value`, each **per key** (Exclude applies to the chosen field, not the combination) · **Keep all / Exclude all** · **View data** (rows matching every key) · **✕** or Esc inside the card clears. The model is `selection-model.js`. A selection with no click (legend, tooltip button) sits under the chart's top edge.
+- **Keep only** → one `col = value` per key, which the query ANDs (`region = EU AND channel = app`) · **Exclude** → one `NOT (region = EU AND channel = app)` for the whole mark (a single key is a plain `col != value`), so a row that matches only part of the mark stays. One action covers every value together, never one by one ([D184](../../decisions/decisions-filters.md#d184--one-keep-only--exclude-for-the-whole-mark-exclude-is-one-combined-condition)) · choosing either **closes the card** and the filter stays; **✕** or Esc inside the card closes it too (a plain highlight is cleared, an applied filter is not: remove it from its pill in the Filters tile). A click on the filtered mark opens its card again ([D186](../../decisions/decisions-filters.md)). The model is `selection-model.js`. A selection with no click (legend, tooltip button) sits under the chart's top edge. The card has no View data: it is in the Export menu (the whole view) and the tooltip (the mark) ([D185](../../decisions/decisions-filters.md)).
 - **Legend clicks** (P29):
   - Clicking a legend item **highlights** that series; the others dim (ECharts `emphasis.focus: "series"`). Clicking it again clears.
   - When the legend lists a dimension's members — a Colour split, a Shape split, or a pie / donut's slices — the click also **selects** that member. The bar then offers Keep only / Exclude exactly as a mark click does.
