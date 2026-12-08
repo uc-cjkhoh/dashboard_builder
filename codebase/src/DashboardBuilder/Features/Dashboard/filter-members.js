@@ -1,7 +1,10 @@
-// Which members of a dimension a filter lets through, as the checklist in the Filters flyout shows them (D187) — pure, DOM-free (tests/js/filter-members.test.mjs).
-// A checklist reads "ticked = in the view": a value-list filter (`in`, or a single `=`) is KEEP mode and ticks its own values; an Exclude (`notin`, or a single `!=`) is EXCLUDE
-// mode and ticks every member except its own values. Ticking and unticking edits the same filter: Keep stays `in` over the ticked values, Exclude stays `notin` over the unticked.
-import { selectionMarks, selectionActive, excludable } from "./selection-model.js";
+// Which members of a dimension a filter selects, as the checklist card in the Filters flyout shows them (D187, D190) — pure, DOM-free (tests/js/filter-members.test.mjs).
+// As in Tableau's filter card a checked member is a SELECTED one in both modes: Include (`in`, or a single `=`) shows only the selected members; Exclude (`notin`, or a single `!=`) removes them,
+// and the card draws them struck through. A tick adds the member to the filter's own list, an untick takes it out; Include stays `in`, Exclude stays `notin`. With nothing selected the filter
+// restricts nothing: the card's "(All)" row is the one that is checked.
+import { selectionMarks, excludable } from "./selection-model.js";
+import { checkFilter } from "./filter-rules.js";
+import { markExcludeFilter, sameMarkExclude } from "./mark-exclude.js";
 
 const blank = (v) => v == null || String(v).trim() === "";
 
@@ -17,16 +20,23 @@ export function memberMode(f) {
 /** The filter's own values as strings: its list, or its single value. */
 export const memberValues = (f) => (f.op === "=" || f.op === "!=" ? (blank(f.value) ? [] : [String(f.value)]) : (f.values ?? []).map(String));
 
-/** Whether the member `val` is ticked: in Keep mode it is one of the values, in Exclude mode it is not. */
-export function isTicked(mode, values, val) {
-  return mode === "exclude" ? !values.includes(val) : values.includes(val);
-}
+/** Whether the member `val` is ticked: it is one of the filter's own values, in either mode. */
+export const isTicked = (mode, values, val) => values.includes(val);
 
-/** The values after ticking (`on`) or unticking one member: Keep adds / removes it; Exclude removes / adds it (an unticked member is an excluded one). Never mutates. */
+/** The values after ticking (`on`) or unticking one member. Never mutates. */
 export function withTicked(mode, values, val, on) {
   const set = new Set(values);
-  if ((mode === "exclude") === on) set.delete(val); else set.add(val);
+  if (on) set.add(val); else set.delete(val);
   return [...set];
+}
+
+/** Whether the card's "(All)" row is checked: nothing is selected, so the filter restricts nothing (an empty Include list shows every row; an empty Exclude list removes none). */
+export const isAll = (values) => values.length === 0;
+
+/** Whether the member (its label or its raw value) matches the card's search text: a case-insensitive "contains"; no text matches everything. */
+export function matchesSearch(label, raw, query) {
+  const q = String(query ?? "").trim().toLowerCase();
+  return !q || String(label ?? "").toLowerCase().includes(q) || String(raw ?? "").toLowerCase().includes(q);
 }
 
 /** What a tick writes onto the filter: Keep → `in`, Exclude → `notin`, the list as `values` (a single `=` / `!=` becomes a list, and its `value` goes). */
@@ -34,20 +44,43 @@ export function tickPatch(mode, values) {
   return { op: mode === "exclude" ? "notin" : "in", values };
 }
 
-/** The list a Keep / Exclude selection reads as, one entry per key of the mark — or null when it can't be a list (a plain highlight; a several-key Exclude, which is one combined condition; a key that is not plain text or a whole number) and stays a line of text. */
-export function selectionLists(sel) {
-  if (!selectionActive(sel)) return null;
-  const marks = selectionMarks(sel);
-  if (!marks.length || marks.some((m) => m.value == null || (m.kind !== "text" && m.kind !== "number"))) return null; // a true/false key, a date or bin, a fractional number or a key with no known kind keeps its text line: the members the server lists for them (`True`, a day, a bucket) are not the raw value the click carried
-  if (sel.action === "exclude" && (marks.length !== 1 || !excludable(sel))) return null;
-  const mode = sel.action;
-  return marks.map((m) => ({ mark: m, mode, values: [String(m.value)] }));
-}
+const sameField = (f, m) => f.db === m.db && f.table === m.table && f.column === m.column && typeof f.calc !== "string";
 
-/** The saved filters a selection becomes when one of its boxes is ticked: every key as a plain list filter, with `lists[at]` carrying the changed values. `categoryOf(db, table, column)` names each field's category. */
-export function selectionToFilters(lists, at, values, categoryOf) {
-  return lists.map((l, i) => ({
-    db: l.mark.db, table: l.mark.table, column: l.mark.column, category: categoryOf(l.mark.db, l.mark.table, l.mark.column),
-    ...tickPatch(l.mode, i === at ? values : l.values),
-  }));
+/**
+ * What choosing Keep only / Exclude on a selected mark does to the sheet's own filters (D188): the mark becomes ordinary saved filters and the selection goes.
+ * `own` is the sheet's filters, `max` how many it may hold. Returns `{ ok: true, filters }` (the sheet's new filter list; the same objects where one is kept) or `{ ok: false, error }`
+ * (nothing changes). Per key: a text or whole-number key is a member list (`in` for Keep only, `not in` for Exclude), folded into the field's existing list of the same mode (Exclude adds the value
+ * to it; Keep only replaces it with this value) so one field never shows two cards; any other key (true / false, a date or bin, a fractional number) is a plain `=` / `!=` and must pass `checkFilter`.
+ * Exclude on several keys is ONE "exclude this mark" filter (`notmark`, mark-exclude.js): `NOT (a AND b)` over every key, so a row that matches only part of the mark stays (D184); it needs every key comparable (`excludable`)
+ * and no key empty, and excluding the same mark twice adds nothing.
+ */
+export function selectionFilters(sel, action, own, categoryOf, max = Infinity) {
+  if (action !== "keep" && action !== "exclude") return { ok: false, error: "Nothing to apply." };
+  const all = selectionMarks(sel), marks = all.filter((m) => m.value != null);
+  if (!marks.length) return { ok: false, error: "That mark has no value to filter by." };
+  if (action === "exclude" && all.length > 1 && marks.length !== all.length) return { ok: false, error: "A mark with an empty value can't be excluded as a whole." }; // dropping the empty key would exclude more than the mark
+  if (action === "exclude" && !excludable(sel)) return { ok: false, error: "Exclude needs each value of the mark to be text, a whole number or true / false." };
+  if (action === "exclude" && marks.length > 1) {
+    const f = markExcludeFilter(marks, categoryOf(marks[0].db, marks[0].table, marks[0].column));
+    const check = checkFilter(f);
+    if (check.state !== "ok") return { ok: false, error: check.error };
+    if (own.some((x) => sameMarkExclude(x, f))) return { ok: true, filters: own.slice() }; // already excluded
+    if (own.length + 1 > max) return { ok: false, error: `A view can have at most ${max} filters.` };
+    return { ok: true, filters: [...own, f] };
+  }
+  const out = own.slice(), added = [];
+  for (const m of marks) {
+    const v = String(m.value), mode = action, category = categoryOf(m.db, m.table, m.column);
+    if (m.kind === "text" || m.kind === "number") {
+      const at = out.findIndex((f) => sameField(f, m) && memberMode(f) === mode);
+      if (at >= 0) { const f = out[at]; out[at] = { ...f, ...tickPatch(mode, mode === "keep" ? [v] : withTicked("exclude", memberValues(f), v, true)) }; delete out[at].value; }
+      else added.push({ db: m.db, table: m.table, column: m.column, category, ...tickPatch(mode, [v]) });
+    } else {
+      const f = { db: m.db, table: m.table, column: m.column, category, op: mode === "keep" ? "=" : "!=", value: v };
+      if (checkFilter(f).state !== "ok") return { ok: false, error: `${m.name ?? "That value"} = ${m.text} can't be used as a filter.` };
+      added.push(f);
+    }
+  }
+  if (out.length + added.length > max) return { ok: false, error: `A view can have at most ${max} filters.` };
+  return { ok: true, filters: [...out, ...added] };
 }

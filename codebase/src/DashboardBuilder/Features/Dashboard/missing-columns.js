@@ -19,7 +19,7 @@ export function columnState(entities, db, table, column) {
 /** Every pill of a sheet that names a table column: shelves, Colour, marks, filters, period, pages and drill levels. */
 function* slots(sheet) {
   yield* pillSlots(sheet);
-  for (const f of sheet.filters ?? []) yield f;
+  for (const f of sheet.filters ?? []) { if (f.op === "notmark" && Array.isArray(f.marks)) yield* f.marks; else yield f; } // an excluded mark names several columns
   if (sheet.period) yield sheet.period;
   if (sheet.pages) yield sheet.pages;
   for (const f of sheet.drill?.levels ?? []) yield f;
@@ -44,7 +44,7 @@ function findMissing(sheet, stateOf) {
 export const missingIn = (sheet, entities) => findMissing(sheet, (db, table, column) => columnState(entities, db, table, column));
 
 /** True when this pill's column is known to be gone (for marking it on screen). */
-export const isMissingPill = (f, entities) => Boolean(named(f)) && columnState(entities, f.db, f.table, f.column) === "missing";
+export const isMissingPill = (f, entities) => (f?.op === "notmark" && Array.isArray(f.marks) ? f.marks : [f]).some((r) => Boolean(named(r)) && columnState(entities, r.db, r.table, r.column) === "missing");
 
 /** A copy of the sheet without its missing pills (what the query and the chart use), plus what was left out.
  *  Nothing missing → the same sheet object. The saved sheet is never changed. */

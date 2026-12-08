@@ -223,7 +223,7 @@ export const emptySheet = () => ({
   // tooltipStyle (tooltip modal): per-line { font, size, bold, italic, underline, align, color, runs? } aligned to tooltipText's lines, `runs` restyling characters from..to inside a line (Dashboard/tooltip-style.js); the key exists only once a line is styled
   // tooltipFormats: { [field name]: { number?, decimals?, date? } } per-field tooltip formats (Dashboard/tooltip-formats.js); the key exists only once a field is formatted
   tooltipText: null, // tooltip template with <Field> placeholders (Dashboard/tooltip-model.js); null = automatic
-  title: null, caption: null, showTitle: true, showFilterCards: true, // title / caption: null = the tab name / an automatic summary; filter cards above the chart
+  title: null, caption: null, showTitle: true, // title / caption: null = the tab name / an automatic summary
   // collapsed: crosstab headers shown collapsed { rows: [key…], cols: [key…] } (Dashboard/collapse-model.js); the key exists only once a header is collapsed
   analytics: null, // { ref, band, trend, forecast, totals } (Dashboard/analytics-model.js); null = none
   // disaggregate: true = Aggregate Measures off (sheet actions menu): one mark per source row on a scatter / square / circle (Dashboard/sheet-plan.js isDisaggregated); the key exists only once it is off

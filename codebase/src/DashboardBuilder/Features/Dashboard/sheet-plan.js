@@ -1,5 +1,4 @@
 import { roleOf, COLOR_SPLIT_TYPES } from "./show-me-rules.js";
-import { selectionFilterList } from "./selection-model.js";
 import { sizeChannel } from "./mark-channel-model.js";
 import { colourDimensions, MULTI_COLOUR_TYPES } from "./colour-fields-model.js";
 import { checkFilter, serverFilter } from "./filter-rules.js";
@@ -113,7 +112,8 @@ function involvedKeys(sheet, rangeFilters, cctx, keyOrder, mplan) {
     if (isCalcPill(ref)) { planTables(ref, cctx).forEach((k) => { const i = k.indexOf("."); addKey(keyOf(k.slice(0, i), k.slice(i + 1))); }); return; } // none for a constant
     addKey(keyOf(ref.db, ref.table));
   };
-  keyOrder.forEach(add); mplan.forEach((e) => add(e.field)); sheet.filters.forEach(add);
+  keyOrder.forEach(add); mplan.forEach((e) => add(e.field));
+  sheet.filters.forEach((f) => { add(f); if (f.op === "notmark") (f.marks ?? []).forEach(add); }); // an excluded mark reads the table of every one of its keys
   rangeFilters.forEach(add);
   return involved;
 }
@@ -272,14 +272,10 @@ export function buildPlan(sheet, periodRange, ctx, { crossFilter = null } = {}) 
   const joins = buildJoins(base, involved.slice(1), ctx);
   if (joins === null) return null;
   const [db, table] = splitKey(base);
-  // A click selection with an action (keep/exclude) becomes bound-parameter filters — but only when its tables
-  // are already in the query, so it never forces an unresolved join. keep -> `col = value` per key, exclude -> `col != value` (one key) or one `NOT (a = x AND b = y)` (several).
-  // A dashboard's selection (crossFilter) is the same bound `=` on the same terms, and takes that one slot: it replaces
-  // the worksheet's own selection when its table is in the query, and is simply not sent when it isn't.
-  const sel = sheet.selection;
+  // A dashboard's selection (crossFilter) is a bound `=` on the selected mark's column, applied only when its table is already in the query (so it never forces an unresolved join).
+  // The worksheet's own click selection is only a highlight: Keep only / Exclude turn it into saved filters (D188), so it adds nothing here.
   const crossApplies = Boolean(crossFilter) && involved.includes(keyOf(crossFilter.db, crossFilter.table));
-  const selFilters = crossApplies ? [selectionFilter(crossFilter, "=")]
-    : selectionFilterList(sel, involved, keyOf, joins.some((j) => j.aggregate)); // Keep only: one `=` per key of the mark; Exclude: one `NOT (… AND …)` for the whole mark (D184)
+  const selFilters = crossApplies ? [selectionFilter(crossFilter, "=")] : [];
   // Shared filters: applied when their table is already in the query (never forcing a join).
   const shared = ctx.sharedFilters.map(pv).filter((f) => checkFilter(f).state === "ok" && involved.includes(keyOf(f.db, f.table))).map(toFilter).filter(Boolean);
   // Pages: the current member as a bound `=` filter, only when its table is already in the query.

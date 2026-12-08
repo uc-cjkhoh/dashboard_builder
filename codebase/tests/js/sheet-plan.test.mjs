@@ -96,13 +96,12 @@ test("buildPlan: a cross filter whose table is in the query is one bound `=` fil
   assert.deepEqual(buildPlan(onlyOrders(), undefined, crossCtx(), { crossFilter: country }), buildPlan(onlyOrders(), undefined, crossCtx()), "never forces a join");
   assert.deepEqual(buildPlan(withCustomers(), undefined, crossCtx(), { crossFilter: null }), buildPlan(withCustomers(), undefined, crossCtx()));
 });
-test("buildPlan: the cross filter replaces the worksheet's own selection only when it applies", () => {
-  const own = { db: "shop", table: "customers", column: "country", value: "FR", label: "x", action: "keep" };
+test("buildPlan: the worksheet's own click selection is a highlight and filters nothing; the cross filter is the only selection filter (D188)", () => {
+  const own = { db: "shop", table: "customers", column: "country", value: "FR", label: "x" };
   const applied = buildPlan(withCustomers({ selection: own }), undefined, crossCtx(), { crossFilter: country });
   assert.deepEqual(applied.filters, [crossFilter], "one selection filter, the dashboard's");
-  const away = buildPlan(onlyOrders({ selection: { ...own, table: "orders", column: "region" } }), undefined, crossCtx(), { crossFilter: country });
-  assert.equal(away.filters.length, 1, "the worksheet's own selection stays when the dashboard's can't apply");
-  assert.equal(away.filters[0].value, "FR");
+  const alone = buildPlan(onlyOrders({ selection: { ...own, table: "orders", column: "region" } }), undefined, crossCtx());
+  assert.deepEqual(alone.filters, [], "a selection alone adds no filter");
 });
 test("buildPlan: every filter slot in use plus a cross filter is exactly the server's 20", () => {
   const f = (i) => ({ db: "shop", table: "orders", column: "region", category: "text", op: "=", value: String(i) });

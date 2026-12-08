@@ -1,6 +1,6 @@
-// Browser checks for the selection card (D180), the Filters flyout rows (D181) and the nested axis's field names and bands (D179), in real Chromium over CDP (tests/live/cdp.mjs), /api/* mocked.
-// Region and channel on Columns, amount on Rows, a bar chart: a click on a mark opens a card at the click listing each dimension value, then ONE Keep only / Exclude for the whole mark (D184); Keep only sends one `=` per key, Exclude
-// one NOT (a AND b) filter; the Filters flyout lists it as one Selected mark pill; Esc inside the card clears it. Run:  node tests/live/selection-card-ui.mjs
+// Browser checks for the selection card (D180), the Filters flyout's member cards (D181, D187, D188) and the nested axis's field names and bands (D179), in real Chromium over CDP (tests/live/cdp.mjs), /api/* mocked.
+// Region and channel on Columns, amount on Rows, a bar chart: a click on a mark opens a card at the click listing each dimension value, then ONE Keep only / Exclude for the whole mark (D184); Keep only saves one `in` list filter per key and the card goes (D188);
+// the Filters flyout lists each as a foldable checklist; Esc inside the card clears the highlight. Run:  node tests/live/selection-card-ui.mjs
 // (start the app first: cd src/DashboardBuilder && dotnet run --no-launch-profile --urls http://localhost:5180). Env: APP_URL, SHOTS_DIR, CDP_PORT, CHROME_BIN, SCHEME=dark.
 import { launch } from './cdp.mjs';
 import { NEW_CALC, PAGE_CHIP, relateTables } from './model.mjs';
@@ -174,7 +174,7 @@ try {
   await b.sleep(500);
   if (SCHEME === 'dark') { await ev(`document.documentElement.setAttribute('data-scheme', 'dark')`); await b.sleep(400); } // the one scheme switch the app's tokens answer to
   const shot = async (name) => writeFileSync(join(SHOTS, name), Buffer.from((await b.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
-  const card = () => ev(`(() => { const c = document.querySelector('.ws-select--card'); if (!c) return null; const r = c.getBoundingClientRect(); return { left: r.left, top: r.top, w: r.width, h: r.height, rows: [...c.querySelectorAll('.ws-select__what')].map((x) => x.textContent), pressed: [...c.querySelectorAll('.ws-select__btn')].map((x) => x.dataset.fk + ':' + x.getAttribute('aria-pressed')) }; })()`);
+  const card = () => ev(`(() => { const c = document.querySelector('.ws-select--card'); if (!c) return null; const r = c.getBoundingClientRect(); return { left: r.left, top: r.top, w: r.width, h: r.height, rows: [...c.querySelectorAll('.ws-select__what')].map((x) => x.textContent), actions: [...c.querySelectorAll('.ws-select__btn')].map((x) => x.dataset.fk + (x.disabled ? ':disabled' : '')), pressed: [...c.querySelectorAll('.ws-select__btn')].map((x) => x.getAttribute('aria-pressed')) }; })()`);
   const filtersOf = () => J(lastQuery().filters.map((f) => [f.column, f.op, f.value]));
   const markPoint = (n) => ev(`(() => { const r = [...document.querySelectorAll('#ws-chart svg path')].filter((p) => { const b = p.getBoundingClientRect(); return b.width > 6 && b.height > 20 && b.width < 120; }); const p = r[${n}] ?? r[0]; const b = p.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
   const click = async (p) => {
@@ -194,69 +194,115 @@ try {
     await click(pt);
     const c = await card();
     must(c && c.rows.length === 2 && /region/.test(c.rows[0]) && /channel/.test(c.rows[1]), J(c));
-    must(c.pressed.filter((x) => /:true$/.test(x)).length === 0, 'something is pressed already: ' + J(c.pressed));
-    must(J(c.pressed.map((x) => x.split(':')[0]).slice(0, 2)) === J(['keep', 'exclude']), 'not one Keep only / Exclude pair: ' + J(c.pressed));
+    must(c.pressed.every((x) => x === null), 'a button holds a pressed state (the choice is applied at once, D188): ' + J(c.pressed));
+    must(J(c.actions.slice(0, 2)) === J(['keep', 'exclude']), 'Keep only and Exclude both offered for a mark of two values: ' + J(c.actions));
     must(J(lastQuery().filters) === '[]', 'a plain highlight filtered: ' + filtersOf());
     must(Math.abs(c.left - (pt.x + 12)) <= 1 || Math.abs(c.left + c.w - (pt.x - 12)) <= 1, `the card is not beside the click: ${c.left} vs ${pt.x}`);
     must(c.left >= 0 && c.top >= 0 && c.left + c.w <= 1400 && c.top + c.h <= 900, 'the card runs out of the window: ' + J(c));
     must(await ev(`document.querySelector('.ws-select--card').parentElement.id === 'worksheet-view'`), 'the card is not in the worksheet view');
     await shot('selection-0-card.png');
   });
-  await check('Keep only sends every key together (region = EU AND channel = app); Exclude sends ONE NOT (a AND b) filter, never a != per key; pressing again returns the mark to a highlight', async () => {
+  const filtersIn = () => J(lastQuery().filters.map((f) => [f.column, f.op, f.values ?? f.value]));
+  const selNow = () => ev(`(async () => (await import('/features/Core/store.js')).activeWorksheet().sheet.selection ?? null)()`);
+  const removeCard = async (i = 0) => { await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard .ws-fcard__menu')[${i}].click()`); await waitFor(`!!document.querySelector('.ctx-menu')`, 'the card menu'); await ev(`[...document.querySelectorAll('.ctx-menu .menu__item')].find((x) => x.textContent.trim() === 'Remove filter').click()`); await settle(500); };
+  const flyCards = () => ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard')].map((c) => ({ name: c.querySelector('.ws-fcard__name')?.textContent, open: c.querySelector('.ws-fcard__fold')?.getAttribute('aria-expanded'), listHidden: c.querySelector('.ws-fcard__members')?.hidden, all: c.querySelector('.ws-fcard__all input')?.checked, items: [...c.querySelectorAll('.ws-fcard__item:not(.ws-fcard__all)')].map((i) => [i.textContent, i.querySelector('input').checked]) }))`);
+  await check('Keep only saves one `in` filter per key and the selection goes with its card; the Filters flyout opens on them', async () => {
     await ev(`document.querySelector('.ws-select--card [data-fk="keep"]').click()`); await settle(500);
-    must(filtersOf() === J([['region', '=', 'EU'], ['channel', '=', 'app']]), filtersOf());
-    must(!(await card()), 'the card stayed open after Keep only (D186)');
-    await click(pt); // the marked bar again: its card opens again, the filter stays
-    must(J((await card()).pressed.filter((x) => /:true$/.test(x))) === J(['keep:true']) && filtersOf() === J([['region', '=', 'EU'], ['channel', '=', 'app']]), 'reopened: ' + J((await card())?.pressed) + filtersOf());
-    await ev(`document.querySelector('.ws-select--card [data-fk="exclude"]').click()`); await settle(500);
-    must(filtersOf() === J([['Exclude selected mark', '=', 'true']]), filtersOf());
-    must(!(await card()), 'the card stayed open after Exclude (D186)');
-    const f = lastQuery().filters[0];
-    must(f.calc.k === 'not' && f.calc.arg.op === 'and' && f.db === '' && f.table === '', J(f.calc));
-    await click(pt);
-    must(J((await card()).pressed.filter((x) => /:true$/.test(x))) === J(['exclude:true']), J((await card()).pressed));
-    await ev(`document.querySelector('.ws-select--card [data-fk="exclude"]').click()`); await settle(500);
-    must((await card()).pressed.filter((x) => /:true$/.test(x)).length === 0, 'after the second press: ' + J((await card()).pressed)); // the request is the one already cached, so no new query; taking the action off is a plain highlight, its card open
-    await ev(`document.querySelector('.ws-select--card [data-fk="exclude"]').click()`); await settle(500);
-    must(filtersOf() === J([['Exclude selected mark', '=', 'true']]), 'exclude again: ' + filtersOf());
+    must(filtersIn() === J([['region', 'in', ['EU']], ['channel', 'in', ['app']]]), filtersIn());
+    must(!(await card()) && (await selNow()) === null, 'the card or the selection stayed after Keep only (D188)');
+    await waitFor(`!!${fly} && !${fly}.hidden && document.querySelectorAll('#ws-toolfly .ws-fcard').length === 2`, 'the flyout lists the two new filters as cards');
+    must(await ev(`document.querySelectorAll('#ws-toolfly .ws-pill--mark, #ws-toolfly .ws-fcard--mark').length === 0`), 'a Selected mark pill or card is still there');
+    await closePanels(); await settle(300);
+    await click(await markPoint(0)); // the one bar left is just a fresh selection with its card: nothing reopens a closed card
+    must(!!(await card()) && J((await card()).actions.slice(0, 2)) === J(['keep', 'exclude']), 'the second click did not open a fresh card');
+    await ev(`document.querySelector('.ws-select--card [data-fk="clear"]').click()`); await settle(300);
+    must(!(await card()) && filtersIn() === J([['region', 'in', ['EU']], ['channel', 'in', ['app']]]), 'clearing the highlight changed the filters');
   });
-  const selAction = () => ev(`(async () => (await import('/features/Core/store.js')).activeWorksheet().sheet.selection?.action ?? null)()`);
-  await check('closing the card (\u2715 or Esc inside it) never removes an applied filter', async () => {
-    await click(pt);
-    must(!!(await card()) && (await selAction()) === 'exclude', 'the card did not reopen on the filtered mark');
-    await ev(`document.querySelector('.ws-select--card [data-fk="clear"]').click()`); await settle(500);
-    must(!(await card()) && (await selAction()) === 'exclude' && filtersOf() === J([['Exclude selected mark', '=', 'true']]), '\u2715 dropped the filter: ' + (await selAction()) + filtersOf());
-    await click(pt);
-    await ev(`document.querySelector('.ws-select--card [data-fk="keep"]').focus()`);
-    await b.key('Escape', { vk: 27 }); await settle(500);
-    must(!(await card()) && (await selAction()) === 'exclude', 'Esc dropped the filter: ' + (await selAction()));
-    await click(pt); // open again for the checks below
-    must(!!(await card()), 'the card did not reopen');
+  await check('each filter card lists "(All)" and every distinct value with a checkbox (ticked = selected) and folds with its chevron', async () => {
+    await openTile('filters');
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__item').length >= 8`, 'the member lists loaded');
+    const cards = await flyCards();
+    const region = cards.find((c) => /region/.test(c.name));
+    must(region.items.length === 8 && region.all === false && J(region.items.filter((i) => i[1]).map((i) => i[0])) === J(['EU']), 'region list: ' + J(region));
+    must(cards.every((c) => c.open === 'true' && !c.listHidden), 'a card is not open by default: ' + J(cards));
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__fold').click()`);
+    let c2 = await flyCards();
+    must(c2[0].open === 'false' && c2[0].listHidden === true && c2[1].open === 'true' && c2[1].listHidden === false, 'folding the first card: ' + J(c2));
+    must(/^Expand/.test(await ev(`document.querySelector('#ws-toolfly .ws-fcard__fold').getAttribute('aria-label')`)), 'the folded chevron does not offer Expand');
+    const n = queries.length;
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__fold').click()`);
+    c2 = await flyCards();
+    must(c2[0].open === 'true' && c2[0].listHidden === false && queries.length === n, 'expanding the first card again: ' + J(c2) + ' (folding is no query)');
+    await shot('selection-1-filters.png');
+    { const { designProbe, formatProbe } = await import('./design-probe.mjs');
+      const r = await designProbe(ev, '#ws-toolfly .ws-toolpanel', { sleep: b.sleep });
+      console.log('filters flyout probe: ' + (r.findings.length ? '\n' + formatProbe(r) : 'no findings')); }
   });
-  await check('the card is symmetric: one 16px inset on the rows and the footer, the header icon and the \u2715 equally far from the sides, the actions equally far from both edges', async () => {
+  await check('removing the filters from the flyout leaves nothing behind: no card, no selection, no pill', async () => {
+    await removeCard(0);
+    await removeCard(0);
+    must(!(await card()) && (await selNow()) === null, 'the card or the selection came back: ' + J(await selNow()));
+    must((await ev(`(async () => (await import('/features/Core/store.js')).activeWorksheet().sheet.filters.length)()`)) === 0, 'the sheet still holds a filter'); // the plain query is already cached, so there is no new request to read
+    must(await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard, #ws-toolfly .ws-pill--filter').length === 0`), 'a filter is still listed');
+    await closePanels();
+  });
+  await check('Exclude on a mark of two values saves ONE excluded-mark filter (NOT (region AND channel)); the flyout names it; removing it leaves nothing behind (D189)', async () => {
+    await click(pt);
+    must(!!(await card()), 'the card did not open');
+    await ev(`document.querySelector('.ws-select--card [data-fk="exclude"]').click()`); await settle(500);
+    const f = lastQuery().filters;
+    must(f.length === 1 && f[0].column === 'Exclude selected mark' && f[0].db === '' && f[0].calc.k === 'not' && f[0].calc.arg.op === 'and', 'the request: ' + J(f)); // never a != per key
+    must(!(await card()) && (await selNow()) === null, 'the card or the selection stayed after Exclude');
+    await waitFor(`!!${fly} && !${fly}.hidden && document.querySelectorAll('#ws-toolfly .ws-fcard').length === 1`, 'the flyout lists the excluded mark');
+    const text = await ev(`document.querySelector('#ws-toolfly .ws-fcard').textContent.replace(/\\s+/g, ' ').trim()`);
+    must(/Excluded mark/.test(text) && /region = EU/.test(text) && /channel = app/.test(text), text);
+    await removeCard(0);
+    must(!(await card()) && (await selNow()) === null && (await ev(`(async () => (await import('/features/Core/store.js')).activeWorksheet().sheet.filters.length)()`)) === 0, 'something came back');
+    await closePanels();
+  });
+  await check('Keep only on a second mark folds into the field\'s own list (Keep only replaces) and never shows a second card on one field', async () => {
+    await click(pt);
+    await ev(`document.querySelector('.ws-select--card [data-fk="keep"]').click()`); await settle(500);
+    await click(await markPoint(5));
+    await ev(`document.querySelector('.ws-select--card [data-fk="keep"]').click()`); await settle(500);
+    const names = (await flyCards()).map((c) => c.name);
+    must(names.length === 2 && new Set(names).size === 2, 'a field shows more than one card: ' + J(names));
+    await removeCard(0);
+    await removeCard(0);
+    await closePanels();
+  });
+  await check('the card is symmetric: one 16px inset on the rows and the footer, the \u2715 equally far from the top and the right corner, the actions equally far from both edges', async () => {
+    await click(pt);
+    must(!!(await card()), 'the card did not open');
     const m = await ev(`(() => { const c = document.querySelector('.ws-select--card'), cr = c.getBoundingClientRect(), g = (el) => getComputedStyle(el);
       const pad = (el) => [g(el).paddingTop, g(el).paddingRight, g(el).paddingBottom, g(el).paddingLeft];
-      const icon = c.querySelector('.ws-select__head .ws-select__icon svg, .ws-select__head .ws-select__icon').getBoundingClientRect(), x = c.querySelector('.ws-select__head .iconbtn svg').getBoundingClientRect();
+      const x = c.querySelector('.ws-select__close svg').getBoundingClientRect();
       const btns = [...c.querySelectorAll('.ws-select__foot .ws-select__btn')].map((b) => b.getBoundingClientRect());
-      return { rows: pad(c.querySelector('.ws-select__rows')), foot: pad(c.querySelector('.ws-select__foot')), left: icon.left - cr.left, right: cr.right - x.right, btnL: Math.min(...btns.map((r) => r.left)) - cr.left, btnR: cr.right - Math.max(...btns.map((r) => r.right)) }; })()`);
-    must(J(m.rows) === J(['16px', '16px', '16px', '16px']) && J(m.foot) === J(['16px', '16px', '16px', '16px']), J(m));
-    must(Math.abs(m.left - m.right) <= 1.5, 'icon and \u2715 insets differ: ' + J(m));
+      return { rows: pad(c.querySelector('.ws-select__rows')), foot: pad(c.querySelector('.ws-select__foot')), top: x.top - cr.top, right: cr.right - x.right, head: !!c.querySelector('.ws-select__head, .ws-select__title'), btnL: Math.min(...btns.map((r) => r.left)) - cr.left, btnR: cr.right - Math.max(...btns.map((r) => r.right)) }; })()`);
+    must(J(m.rows) === J(['16px', '40px', '16px', '16px']) && J(m.foot) === J(['16px', '16px', '16px', '16px']), J(m)); // the rows leave room on the right for the \u2715
+    must(!m.head, 'a header or title is still there (D190): ' + J(m));
+    must(Math.abs(m.top - m.right) <= 1.5, 'the \u2715 is not equally far from the top and the right edge: ' + J(m));
     must(Math.abs(m.btnL - m.btnR) <= 1.5 && Math.abs(m.btnL - 17) <= 1.5, 'the actions are not centred on the 16px inset: ' + J(m));
     await shot('selection-0b-symmetry.png');
     const { designProbe, formatProbe } = await import('./design-probe.mjs');
     const r = await designProbe(ev, '.ws-select--card', { sleep: b.sleep });
     console.log('selection card probe: ' + (r.findings.length ? '\n' + formatProbe(r) : 'no findings'));
-  });
-  await check('the Filters flyout lists the mark as ONE Selected mark pill (every field, how, every value); the tile counts one; removing it takes the action off', async () => {
-    await openTile('filters');
-    const t = await ev(`[...document.querySelectorAll('#ws-toolfly .ws-pill--filter')].map((p) => ({ badge: p.querySelector('.ws-pill__badge')?.textContent, field: p.querySelector('.ws-pill__field')?.textContent, cond: p.querySelector('.ws-pill__cond')?.textContent }))`);
-    must(J(t) === J([{ badge: 'Selected mark', field: 'region = EU and channel = app', cond: 'excluded' }]), J(t));
-    await shot('selection-1-filters.png');
-    { const { designProbe, formatProbe } = await import('./design-probe.mjs');
-      const r = await designProbe(ev, '#ws-toolfly .ws-toolpanel', { sleep: b.sleep });
-      console.log('filters flyout probe: ' + (r.findings.length ? '\n' + formatProbe(r) : 'no findings')); }
-    await ev(`document.querySelectorAll('#ws-toolfly .ws-pill--filter .iconbtn')[0].click()`); await settle(500);
-    must((await card()).pressed.filter((x) => /:true$/.test(x)).length === 0, 'removing the pill left an action on: ' + J((await card()).pressed)); // back to a highlight (the plain query is already cached, so no new request)
+    // a narrow window: the card is capped at the window's width less 32px and placed inside it (opened at that width, as a person would)
+    await ev(`document.querySelector('.ws-select--card [data-fk="clear"]').click()`); await settle(300);
+    await b.send('Emulation.setDeviceMetricsOverride', { width: 420, height: 900, deviceScaleFactor: 1, mobile: false });
+    await b.sleep(600);
+    await ev(`(async () => { const st = await import('/features/Core/store.js'); const w = st.activeWorksheet(); const m = (c, v) => ({ db: 'shop', table: 'orders', column: c, name: 'orders.' + c, value: v, text: v, kind: 'text' }); st.updateSheet(w.id, { ...w.sheet, selection: { db: 'shop', table: 'orders', column: 'region', value: 'EU', label: 'region = EU, channel = app', marks: [m('region', 'EU'), m('channel', 'app')], at: { x: 400, y: 300 } } }); return true; })()`); // a click near the right edge of the narrow window
+    await settle(500);
+    const box = await ev(`(() => { const r = document.querySelector('.ws-select--card')?.getBoundingClientRect(); return r ? [r.left, r.right, innerWidth] : null; })()`);
+    must(box && box[0] >= 0 && box[1] <= box[2], 'the card is missing or runs out of a narrow window: ' + J(box));
+    const nr = await designProbe(ev, '.ws-select--card', { sleep: b.sleep });
+    console.log('selection card probe @420: ' + (nr.findings.length ? '\n' + formatProbe(nr) : 'no findings'));
+    await ev(`document.querySelector('.ws-select--card [data-fk="clear"]')?.click()`); await settle(300);
+    await b.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    await b.sleep(600);
+    pt = await markPoint(4); // the layout may have moved with the window: find the mark again
+    await click(pt); // open again for the checks below
+    must(!!(await card()), 'the card did not reopen');
   });
   await check('Esc inside the card clears the selection; Esc elsewhere leaves it', async () => {
     await ev(`document.activeElement?.blur?.()`);

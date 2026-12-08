@@ -177,9 +177,10 @@ try {
   const walkTo = async (from, to, steps = 14) => { for (let i = 1; i <= steps; i++) { await mv(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps); await b.sleep(25); } };
   const away = async () => { await mv(5, 5); await b.sleep(900); }; // outside the chart, past the hide delay
   const btnXY = (label) => ev(`(() => { const x = [...document.querySelectorAll('.ws-chart-canvas button')].find((e) => e.textContent === ${J(label)}); if (!x) return null; const r = x.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-  // The selection as the sheet holds it: a Keep only / Exclude closes its card (D186), so the card can no longer tell what is selected.
-  const chip = () => ev(`(async () => { const s = (await import('/features/Core/store.js')).activeWorksheet().sheet.selection; if (!s) return null; const m = (s.marks?.[0]) ?? {}; return { text: (m.name ?? '') + ' ' + (m.text ?? s.label), active: s.action === 'keep' ? ['Keep only'] : s.action === 'exclude' ? ['Exclude'] : [], card: !!document.querySelector('.ws-select--card') }; })()`);
-  const clearSel = async () => { await ev(`(async () => { const st = await import('/features/Core/store.js'); const w = st.activeWorksheet(); st.updateSheet(w.id, { ...w.sheet, selection: null }); return true; })()`); await settle(400); };
+  // The selection as the sheet holds it, and the filters a Keep only / Exclude saved: a command does not keep a selection (D188), it becomes ordinary filters on the sheet.
+  const applied = () => ev(`(async () => (await import('/features/Core/store.js')).activeWorksheet().sheet.filters.map((f) => [f.column, f.op, f.values ?? f.value]))()`).then(J);
+  const chip = () => ev(`(async () => { const s = (await import('/features/Core/store.js')).activeWorksheet().sheet.selection; if (!s) return null; const m = (s.marks?.[0]) ?? {}; return { text: (m.name ?? '') + ' ' + (m.text ?? s.label), card: !!document.querySelector('.ws-select--card') }; })()`);
+  const clearSel = async () => { await ev(`(async () => { const st = await import('/features/Core/store.js'); const w = st.activeWorksheet(); st.updateSheet(w.id, { ...w.sheet, selection: null, filters: [] }); return true; })()`); await settle(400); };
   const clickMark = async (k, si = 0) => { const p = await markXY(k, si); await mv(p.x, p.y); await b.click(p.x, p.y); await settle(500); await b.sleep(200); return p; };
   const enterTip = async (from) => { // from the mark onto the tooltip, as a person would
     const t = await shown(); must(t, 'a tooltip to reach'); await walkTo(from, { x: t.x + 12, y: t.y + 12 }); await b.sleep(700); // longer than the hide delay
@@ -244,7 +245,7 @@ try {
   });
 
   // ---- On hover ---------------------------------------------------------------------------------------------------------
-  await check('On hover (bar): the hover tooltip is enterable; the pointer walks onto it and it stays; Keep only applies the selection; the tooltip is gone', async () => {
+  await check('On hover (bar): the hover tooltip is enterable; the pointer walks onto it and it stays; Keep only saves a filter; the tooltip is gone', async () => {
     await openFormat(); await pick('Tooltip mode', 'hover'); await closeFormat();
     const p = await hoverMark(1);
     const t0 = await shown();
@@ -254,8 +255,7 @@ try {
     await shot('hover-bar-buttons');
     const q0 = queries.length;
     await clickBtn('Keep only');
-    const c = await chip();
-    must(c && /region.*EU/.test(c.text) && J(c.active) === J(['Keep only']) && !c.card, 'selection with Keep only, and no card (D186): ' + J(c));
+    must((await applied()) === J([['region', 'in', ['EU']]]) && !(await chip()), 'Keep only saved an `in` filter and left no selection or card (D188): ' + (await applied()));
     must(!(await shown()), 'the tooltip is dismissed');
     must(queries.length > q0 && J(lastQuery()).includes('"EU"'), 'the view re-queried for EU: ' + J(lastQuery()).slice(0, 300));
     await clearSel(); await settle(500);
@@ -263,8 +263,7 @@ try {
   await check('On hover: Exclude, and View data (the rows of that mark, selection untouched)', async () => {
     let p = await hoverMark(2);
     await enterTip(p); await clickBtn('Exclude');
-    const c = await chip();
-    must(c && /region.*US/.test(c.text) && J(c.active) === J(['Exclude']), 'Exclude: ' + J(c));
+    must((await applied()) === J([['region', 'notin', ['US']]]) && !(await chip()), 'Exclude: ' + (await applied()));
     await clearSel(); await settle(500);
     p = await hoverMark(0);
     await enterTip(p);
@@ -304,8 +303,7 @@ try {
       must(t && t.buttons.length === 3 && /EU/.test(t.text), `${type}: ` + J(t && [t.text, t.buttons]));
       await shot(`hover-${type.toLowerCase()}-buttons`);
       await clickBtn('Keep only');
-      const c = await chip();
-      must(c && /region.*EU/.test(c.text) && J(c.active) === J(['Keep only']), `${type}: ` + J(c));
+      must((await applied()) === J([['region', 'in', ['EU']]]), `${type}: ` + (await applied()));
       await clearSel(); await settle(500); await away();
     });
   }
@@ -318,8 +316,7 @@ try {
     const t = await enterTip(p);
     must(t && t.buttons.length === 3, 'scatter: ' + J(t && [t.text, t.buttons]));
     await clickBtn('Exclude');
-    const c = await chip();
-    must(c && /region.*EU/.test(c.text) && J(c.active) === J(['Exclude']), 'scatter: ' + J(c));
+    must((await applied()) === J([['region', 'notin', ['EU']]]), 'scatter: ' + (await applied()));
     await clearSel(); await settle(500); await away();
   });
 
@@ -340,7 +337,7 @@ try {
     const t2 = await shown();
     must(t2 && /ws-tip/.test(t2.cls) && J(t2.buttons) === J(['Keep only', 'Exclude', 'View data']) && /EU/.test(t2.text), 'pinned with buttons: ' + J(t2 && [t2.cls, t2.text, t2.buttons]));
     const c = await chip();
-    must(c && /region.*EU/.test(c.text) && c.active.length === 0, 'the click selected the mark as before: ' + J(c));
+    must(c && /region.*EU/.test(c.text) && (await applied()) === '[]', 'the click selected the mark as before, with no filter yet: ' + J(c));
     await shot('responsive-pinned');
     // it stays: the pointer goes far away, and across another mark, and a second passes
     await mv(5, 5); await b.sleep(1200);
@@ -352,8 +349,7 @@ try {
   await check('Responsive: the buttons of the pinned tooltip work (Keep only), and a later redraw does not pin again', async () => {
     const t = await shown(); must(t, 'pinned tooltip before');
     await clickBtn('Keep only');
-    const c = await chip();
-    must(c && J(c.active) === J(['Keep only']), J(c));
+    must((await applied()) === J([['region', 'in', ['EU']]]), await applied());
     must(!(await shown()), 'no tooltip after the command');
     await openFormat(); await flip('Show tooltips'); await flip('Show tooltips'); await closeFormat(); await settle(500); // two redraws
     must(!(await shown()), 'a redraw leaves no tooltip behind');
@@ -443,7 +439,7 @@ try {
     must(t && t.buttons.length === 3, 'a tooltip to click: ' + J(t && t.buttons));
     await ev(`window.__docClicks = 0; document.addEventListener('click', () => { window.__docClicks++; }); true`); // a document-level click listener, like the menus' outside-click close
     await clickBtn('Exclude');
-    must(await chip(), 'the command ran');
+    must((await applied()) !== '[]', 'the command ran');
     must((await ev('window.__docClicks')) >= 1, 'the click reached document-level handlers');
     must(await ev(`!document.querySelector('.ws-charttypes') || getComputedStyle(document.querySelector('.ws-charttypes').closest('.menu__list, .menu') ?? document.body).display === 'none' || document.querySelector('.ws-charttypes').closest('[hidden]') !== null`), 'the menu closed on that click');
     await clearSel();

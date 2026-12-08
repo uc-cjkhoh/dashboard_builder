@@ -280,7 +280,7 @@ body.is-resizing { cursor: col-resize; user-select: none; }
    colour via stroke=currentColor; block display avoids the inline baseline gap. */
 .icon { flex: none; display: block; }
 .icon--up { transform: rotate(180deg); }
-.toast__close, .field-error__icon, .table-chip__icon, .table-chip__grip, .pill__glyph, .ws-select__icon, .ws-drill__icon { display: inline-grid; place-items: center; }
+.toast__close, .field-error__icon, .table-chip__icon, .table-chip__grip, .pill__glyph, .ws-drill__icon { display: inline-grid; place-items: center; }
 .ws-toolpanel__title, .ws-drill__up, .ws-field__add { display: inline-flex; align-items: center; gap: var(--s1); }
 
 /* ---- Inputs -------------------------------------------------------------- */

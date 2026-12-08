@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { memberMode, memberValues, isTicked, withTicked, tickPatch, selectionLists, selectionToFilters }
+import { memberMode, memberValues, isTicked, isAll, withTicked, matchesSearch, tickPatch, selectionFilters }
   from "../../src/DashboardBuilder/Features/Dashboard/filter-members.js";
-import { makeSelection, withAction } from "../../src/DashboardBuilder/Features/Dashboard/selection-model.js";
+import { makeSelection } from "../../src/DashboardBuilder/Features/Dashboard/selection-model.js";
 
 const F = (op, extra = {}) => ({ db: "d", table: "orders", column: "region", category: "text", op, ...extra });
 const key = (column, value, kind = "text") => ({ db: "d", table: "orders", column, value, kind });
-const sel = (action, ...keys) => withAction(makeSelection(keys[0], keys[0].column, String(keys[0].value), keys.slice(1).map((k) => ({ ...k, name: k.column, text: String(k.value) }))), action);
+const sel = (...keys) => makeSelection(keys[0], keys[0].column, String(keys[0].value), keys.slice(1).map((k) => ({ ...k, name: k.column, text: String(k.value) })));
+const cat = (db, table, column) => ({ region: "text", channel: "text", qty: "numeric", active: "boolean", day: "temporal" }[column] ?? "text");
 
 test("memberMode: lists and single values on a text field read as Keep / Exclude; everything else has no member list", () => {
   assert.equal(memberMode(F("in", { values: ["EU"] })), "keep");
@@ -29,23 +30,39 @@ test("memberValues: the list, or the one value as a string", () => {
   assert.deepEqual(memberValues(F("in")), []);
 });
 
-test("Keep ticks its own values; Exclude ticks every member except its own", () => {
+test("a ticked member is a SELECTED one in both modes (D190): Include shows it, Exclude removes it", () => {
   const members = ["EU", "US", "APAC"];
-  assert.deepEqual(members.filter((m) => isTicked("keep", ["EU"], m)), ["EU"]);
-  assert.deepEqual(members.filter((m) => isTicked("exclude", ["EU"], m)), ["US", "APAC"]);
-  assert.deepEqual(members.filter((m) => isTicked("exclude", [], m)), members);           // nothing excluded: all ticked
-  assert.deepEqual(members.filter((m) => isTicked("keep", [], m)), []);                    // nothing kept: none ticked
+  for (const mode of ["keep", "exclude"]) {
+    assert.deepEqual(members.filter((m) => isTicked(mode, ["EU"], m)), ["EU"], mode);
+    assert.deepEqual(members.filter((m) => isTicked(mode, [], m)), [], mode + ": nothing selected");
+  }
 });
 
-test("withTicked: Keep adds / removes the member; Exclude removes / adds it; the input is never changed", () => {
-  const keep = ["EU"], exc = ["EU"];
-  assert.deepEqual(withTicked("keep", keep, "US", true), ["EU", "US"]);
-  assert.deepEqual(withTicked("keep", keep, "EU", false), []);
-  assert.deepEqual(withTicked("keep", keep, "EU", true), ["EU"]);                          // already there: no duplicate
-  assert.deepEqual(withTicked("exclude", exc, "US", false), ["EU", "US"]);                 // unticking US excludes it
-  assert.deepEqual(withTicked("exclude", exc, "EU", true), []);                            // ticking EU brings it back
-  assert.deepEqual(withTicked("exclude", exc, "EU", false), ["EU"]);
-  assert.deepEqual([keep, exc], [["EU"], ["EU"]]);
+test("withTicked: a tick adds the member, an untick takes it out, in either mode; the input is never changed", () => {
+  const vals = ["EU"];
+  for (const mode of ["keep", "exclude"]) {
+    assert.deepEqual(withTicked(mode, vals, "US", true), ["EU", "US"], mode);
+    assert.deepEqual(withTicked(mode, vals, "EU", false), [], mode);
+    assert.deepEqual(withTicked(mode, vals, "EU", true), ["EU"], mode + ": already there, no duplicate");
+  }
+  assert.deepEqual(vals, ["EU"]);
+});
+
+test("isAll: the (All) row is checked while nothing is selected, so the filter restricts nothing", () => {
+  assert.equal(isAll([]), true);
+  assert.equal(isAll(["EU"]), false);
+  assert.equal(isAll(memberValues(F("in"))), true);                    // a new, empty list
+  assert.equal(isAll(memberValues(F("=", { value: "" }))), true);
+});
+
+test("matchesSearch: a case-insensitive contains on the shown label or the raw value; no text matches all", () => {
+  assert.equal(matchesSearch("Asia Pacific", "APAC", ""), true);
+  assert.equal(matchesSearch("Asia Pacific", "APAC", "  "), true);
+  assert.equal(matchesSearch("Asia Pacific", "APAC", "pac"), true);
+  assert.equal(matchesSearch("Asia Pacific", "APAC", "apac"), true);     // the raw value matches too
+  assert.equal(matchesSearch("Asia Pacific", "APAC", "eu"), false);
+  assert.equal(matchesSearch("—", "", "x"), false);
+  assert.equal(matchesSearch(null, null, "x"), false);
 });
 
 test("tickPatch: Keep writes `in`, Exclude writes `notin`, both over the list", () => {
@@ -53,29 +70,48 @@ test("tickPatch: Keep writes `in`, Exclude writes `notin`, both over the list", 
   assert.deepEqual(tickPatch("exclude", ["EU", "US"]), { op: "notin", values: ["EU", "US"] });
 });
 
-test("selectionLists: Keep is one list per key; a single-key Exclude is one list; a several-key Exclude and a plain highlight are none", () => {
-  const keep = selectionLists(sel("keep", key("region", "EU"), key("channel", "app")));
-  assert.deepEqual(keep.map((l) => [l.mark.column, l.mode, l.values]), [["region", "keep", ["EU"]], ["channel", "keep", ["app"]]]);
-  const exc = selectionLists(sel("exclude", key("region", "EU")));
-  assert.deepEqual(exc.map((l) => [l.mark.column, l.mode, l.values]), [["region", "exclude", ["EU"]]]);
-  assert.equal(selectionLists(sel("exclude", key("region", "EU"), key("channel", "app"))), null);
-  assert.equal(selectionLists(sel(null, key("region", "EU"))), null);
-  assert.equal(selectionLists(null), null);
+test("selectionFilters, Keep only: a text key is an `in` list, one filter per key, appended to the sheet's own", () => {
+  const own = [F("in", { column: "status", values: ["open"] })];
+  const r = selectionFilters(sel(key("region", "EU"), key("channel", "app")), "keep", own, cat, 8);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.filters, [...own,
+    { db: "d", table: "orders", column: "region", category: "text", op: "in", values: ["EU"] },
+    { db: "d", table: "orders", column: "channel", category: "text", op: "in", values: ["app"] }]);
+  assert.equal(own.length, 1); // never mutates the sheet's list
 });
-
-test("selectionLists: only plain text and whole-number keys read as lists; a true/false, date, fractional or unknown key keeps its text line", () => {
-  assert.ok(selectionLists(sel("keep", key("qty", "3", "number"))));
-  for (const kind of ["boolean", null, undefined]) assert.equal(selectionLists(sel("keep", { ...key("active", "true"), kind })), null, String(kind));
-  assert.equal(selectionLists(sel("keep", key("region", "EU"), key("active", "true", "boolean"))), null);  // one such key keeps the whole mark as text
+test("selectionFilters, Exclude: a one-key mark is a `not in` list; several keys are ONE `notmark` filter (NOT (a AND b), D189)", () => {
+  assert.deepEqual(selectionFilters(sel(key("region", "EU")), "exclude", [], cat, 8).filters, [{ db: "d", table: "orders", column: "region", category: "text", op: "notin", values: ["EU"] }]);
+  const r = selectionFilters(sel(key("region", "EU"), key("channel", "app")), "exclude", [F("in", { column: "status", values: ["open"] })], cat, 8);
+  assert.equal(r.ok, true); assert.equal(r.filters.length, 2);
+  const [, m] = r.filters;
+  assert.deepEqual([m.op, m.column, m.category, m.marks.map((x) => [x.column, x.value, x.kind])], ["notmark", "region", "text", [["region", "EU", "text"], ["channel", "app", "text"]]]); // never one `not in` per key: that would also drop every other channel of EU
+  const again = selectionFilters(sel(key("region", "EU"), key("channel", "app")), "exclude", r.filters, cat, 8);
+  assert.equal(again.filters.length, 2, "excluding the same mark twice adds nothing");
+  assert.equal(selectionFilters(sel(key("region", "EU"), key("channel", "app")), "exclude", Array.from({ length: 8 }, (_, i) => F("in", { column: `c${i}`, values: ["x"] })), cat, 8).ok, false, "over the filter limit");
+  assert.equal(selectionFilters(sel(key("region", "EU"), { ...key("day", "x"), kind: null }), "exclude", [], cat, 8).ok, false, "a key with no kind can't be compared");
+  assert.equal(selectionFilters(sel(key("region", "EU"), key("channel", null)), "exclude", [], cat, 8).ok, false, "an empty key can't be excluded as a whole");
 });
-
-test("selectionToFilters: every key becomes a list filter, the ticked one carrying the new values", () => {
-  const lists = selectionLists(sel("keep", key("region", "EU"), key("channel", "app")));
-  const cat = (db, table, column) => (column === "region" ? "text" : "other");
-  assert.deepEqual(selectionToFilters(lists, 0, ["EU", "US"], cat), [
-    { db: "d", table: "orders", column: "region", category: "text", op: "in", values: ["EU", "US"] },
-    { db: "d", table: "orders", column: "channel", category: "other", op: "in", values: ["app"] },
-  ]);
-  const exc = selectionLists(sel("exclude", key("region", "EU")));
-  assert.deepEqual(selectionToFilters(exc, 0, ["EU", "US"], cat), [{ db: "d", table: "orders", column: "region", category: "text", op: "notin", values: ["EU", "US"] }]);
+test("selectionFilters: Exclude folds into the field's own `not in` (one card per field); Keep only replaces the field's own `in`", () => {
+  const out = selectionFilters(sel(key("region", "US")), "exclude", [F("notin", { values: ["EU"] })], cat, 8);
+  assert.deepEqual(out.filters.map((f) => [f.op, f.values]), [["notin", ["EU", "US"]]]);
+  const keep = selectionFilters(sel(key("region", "US")), "keep", [F("in", { values: ["EU", "AP"] })], cat, 8);
+  assert.deepEqual(keep.filters.map((f) => [f.op, f.values]), [["in", ["US"]]]);
+  const single = selectionFilters(sel(key("region", "US")), "exclude", [F("!=", { value: "EU" })], cat, 8); // a single `!=` reads as Exclude too, and becomes the list
+  assert.deepEqual(single.filters.map((f) => [f.op, f.values, f.value]), [["notin", ["EU", "US"], undefined]]);
+  const other = selectionFilters(sel(key("region", "US")), "exclude", [F("in", { values: ["EU"] })], cat, 8); // the other mode is its own filter
+  assert.equal(other.filters.length, 2);
+});
+test("selectionFilters: a whole-number key is a list; a true/false or date key is a plain `=` / `!=` that must pass checkFilter", () => {
+  assert.deepEqual(selectionFilters(sel(key("qty", "3", "number")), "keep", [], cat, 8).filters, [{ db: "d", table: "orders", column: "qty", category: "numeric", op: "in", values: ["3"] }]);
+  assert.deepEqual(selectionFilters(sel(key("active", "true", "boolean")), "exclude", [], cat, 8).filters, [{ db: "d", table: "orders", column: "active", category: "boolean", op: "!=", value: "true" }]);
+  assert.equal(selectionFilters(sel(key("day", "2024-01-05", null)), "keep", [], cat, 8).filters[0].op, "=");
+  const bad = selectionFilters(sel(key("day", "Jan 2024", null)), "keep", [], cat, 8); // a bucket label no date filter can hold
+  assert.equal(bad.ok, false);
+});
+test("selectionFilters: nothing is half-applied over the filter limit, and a plain highlight or a valueless mark is refused", () => {
+  const full = Array.from({ length: 7 }, (_, i) => F("in", { column: `c${i}`, values: ["x"] }));
+  assert.equal(selectionFilters(sel(key("region", "EU"), key("channel", "app")), "keep", full, cat, 8).ok, false);
+  assert.equal(selectionFilters(sel(key("region", "EU")), "keep", full, cat, 8).ok, true);
+  assert.equal(selectionFilters(sel(key("region", "EU")), null, [], cat, 8).ok, false);
+  assert.equal(selectionFilters(sel(key("region", null)), "keep", [], cat, 8).ok, false);
 });

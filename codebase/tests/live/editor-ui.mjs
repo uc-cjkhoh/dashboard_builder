@@ -85,15 +85,23 @@ try {
   await waitFor(`!!${chartHost}`, 'bar chart drawn');
   await settle();
 
-  await check('click a bar selects it; Keep only and Exclude send bound = / != filters; Clear removes it', async () => {
+  const heldFilters = () => ev(`(async () => (await import('/features/Core/store.js')).activeWorksheet().sheet.filters.map((f) => [f.column, f.op, f.values ?? f.value]))()`).then(J); // the sheet, not the last request: an identical query is served from the cache
+  const closeFly = () => ev(`document.querySelector('#ws-toolfly .iconbtn[aria-label="Close editor"]')?.click()`);
+  await check('click a bar selects it; Keep only saves an `in` filter and Exclude a `not in` filter (the card goes each time, D188); Clear removes the highlight', async () => {
     await clickBar('APAC');
     await waitFor(`!!document.querySelector('.ws-select')`, 'selection chip');
     must(/APAC/.test(await ev(`document.querySelector('.ws-select').textContent`)), 'chip lacks the member');
     await click('Keep only'); await settle();
-    const has = (op) => (last().filters ?? []).some((f) => f.column === 'region' && f.op === op && f.value === 'APAC');
-    must(has('='), `no = filter: ${J(last().filters)}`);
+    must((await heldFilters()) === J([['region', 'in', ['APAC']]]), `Keep only: ${await heldFilters()}`);
+    must(await ev(`!document.querySelector('.ws-select')`), 'the card stayed after Keep only');
+    await closeFly(); await setSheet(`s.filters = []; s.selection = null`); await settle();
+    await clickBar('APAC');
+    await waitFor(`!!document.querySelector('.ws-select')`, 'selection chip again');
     await click('Exclude'); await settle();
-    must(has('!='), `no != filter: ${J(last().filters)}`);
+    must((await heldFilters()) === J([['region', 'notin', ['APAC']]]), `Exclude: ${await heldFilters()}`);
+    await closeFly(); await setSheet(`s.filters = []; s.selection = null`); await settle();
+    await clickBar('APAC');
+    await waitFor(`!!document.querySelector('.ws-select')`, 'selection chip a third time');
     await click('Clear selection');
     await waitFor(`!document.querySelector('.ws-select')`, 'chip cleared');
     await settle();
@@ -194,10 +202,13 @@ try {
     await legendToggle('US');
     await waitFor(`/US/.test(document.querySelector('.ws-select')?.textContent ?? '')`, 'chip for US');
     await click('Keep only'); await settle();
-    must((last().filters ?? []).some((f) => f.column === 'region' && f.op === '=' && f.value === 'US'), `Keep only: ${J(last().filters)}`);
+    must((await heldFilters()) === J([['region', 'in', ['US']]]), `Keep only: ${await heldFilters()}`); // a legend member saves like a mark's value: a list on the raw value
+    await closeFly(); await setSheet(`s.filters = []; s.selection = null`); await settle();
+    await legendToggle('US');
+    await waitFor(`/US/.test(document.querySelector('.ws-select')?.textContent ?? '')`, 'chip for US again');
     await click('Exclude'); await settle();
-    must((last().filters ?? []).some((f) => f.column === 'region' && f.op === '!=' && f.value === 'US'), `Exclude: ${J(last().filters)}`);
-    await click('Clear selection'); await settle();
+    must((await heldFilters()) === J([['region', 'notin', ['US']]]), `Exclude: ${await heldFilters()}`);
+    await closeFly(); await setSheet(`s.filters = []; s.selection = null`); await settle();
   });
 
   await check('colour-split legend: a click highlights the series and selects the Colour member', async () => {

@@ -226,9 +226,9 @@ try {
     await shot('rows-chip-light.png');
     must(await ev(`![...document.querySelectorAll('.ws-select--card .ws-select__btn')].some((x) => x.textContent.trim() === 'View data')`), 'the card has no View data (it lives in the Export menu and the tooltip)');
     await ev(`[...document.querySelectorAll('.ws-select__btn')].find((x) => x.textContent === 'Exclude').click()`);
-    await waitFor(`document.querySelector('.ws-select--card') === null`, 'the card closes once Exclude is chosen (D186)');
-    must(await ev(`(async () => (await import('/features/Core/store.js')).activeWorksheet().sheet.selection?.action === 'exclude')()`), 'closing the card kept the Exclude');
-    await ev(`(async () => { const st = await import('/features/Core/store.js'); const w = st.activeWorksheet(); st.updateSheet(w.id, { ...w.sheet, selection: null }); return true; })()`);
+    await waitFor(`document.querySelector('.ws-select--card') === null`, 'the card closes once Exclude is chosen (D188)');
+    must(await ev(`(async () => { const s = (await import('/features/Core/store.js')).activeWorksheet().sheet; return s.selection === null && s.filters.some((f) => f.column === 'region' && f.op === 'notin'); })()`), 'Exclude saved a `notin` filter and cleared the selection');
+    await ev(`(async () => { const st = await import('/features/Core/store.js'); const w = st.activeWorksheet(); st.updateSheet(w.id, { ...w.sheet, selection: null, filters: w.sheet.filters.filter((f) => !(f.column === 'region' && f.op === 'notin')) }); return true; })()`);
     await settle();
   });
   await check('a truncated read says so; notes show for what could not be applied', async () => {

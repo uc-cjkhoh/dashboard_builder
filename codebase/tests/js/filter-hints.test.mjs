@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaultOpFor, newFilter, caseMiss, caseMissText, conflicts, conflictNotice, conflictFor, emptyMessage, selectionLabel }
+import { defaultOpFor, newFilter, caseMiss, caseMissText, conflicts, conflictNotice, conflictFor, emptyMessage }
   from "../../src/DashboardBuilder/Features/Dashboard/filter-hints.js";
 import { checkFilter } from "../../src/DashboardBuilder/Features/Dashboard/filter-rules.js";
 import { sanitizeSheet } from "../../src/DashboardBuilder/Features/Workbook/workbook-model.js";
@@ -57,15 +57,7 @@ test("emptyMessage: filters that removed every row are not 'no data'", () => {
   assert.equal(emptyMessage({ ...plain, drill: { levels: [{}] } }), "No rows match the filters.");
   assert.equal(emptyMessage({ ...plain, drill: { levels: [] } }), "No data for these fields.");
   assert.equal(emptyMessage(plain, { shared: 1 }), "No rows match the filters.");
-  assert.equal(emptyMessage({ ...plain, selection: { action: "keep" } }), "No rows match the filters.");
-  assert.equal(emptyMessage({ ...plain, selection: { action: null } }), "No data for these fields.");
-});
-
-test("selectionLabel: an active Keep only / Exclude shows on the Filters tile; a plain highlight does not", () => {
-  assert.equal(selectionLabel({ action: "keep", label: "Malaysia" }), "Keep only Malaysia");
-  assert.equal(selectionLabel({ action: "exclude", label: "Malaysia" }), "Exclude Malaysia");
-  assert.equal(selectionLabel({ action: null, label: "Malaysia" }), null);
-  assert.equal(selectionLabel(null), null);
+  assert.equal(emptyMessage({ ...plain, selection: { label: "x" } }), "No data for these fields."); // a click selection is a highlight, not a filter (D188)
 });
 
 test("empty '=' and empty 'in' filters are both kept on restore", () => {

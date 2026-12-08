@@ -2,6 +2,7 @@
 import { filterValue, range, LIMITS } from "../Core/validate.js";
 import { PERIOD_PRESETS } from "../Core/sheet-schema.js";
 import { calcOnTable } from "../Calc/calc-tree.js";
+import { markExcludeProblem, markExcludeWire } from "./mark-exclude.js";
 import { addColourField, colourDimensions } from "./colour-fields-model.js";
 export const AGGS = Object.freeze({
   numeric: ["sum", "avg", "min", "max", "median", "percentile", "stddev", "variance", "stddevPop", "variancePop", "count", "countDistinct", "countNonNull", "attr"],
@@ -17,7 +18,7 @@ const blank = (v) => v == null || !String(v).trim();
 // Richer filters. Text match (bound, case-insensitive), relative date (a period preset, resolved to a
 // `between` in the browser) and top-N by a measure (a bound subquery on the server).
 export const TEXT_OPS = new Set(["contains", "startsWith", "endsWith"]);
-export const OP_LABELS = { contains: "contains", startsWith: "starts with", endsWith: "ends with", notin: "not in", relative: "in the", top: "top" };
+export const OP_LABELS = { contains: "contains", startsWith: "starts with", endsWith: "ends with", notin: "not in", relative: "in the", top: "top", notmark: "excluded" };
 /** The operators that make sense for a field's category. */
 export function opsFor(category, { calc = false } = {}) {
   const base = ["=", "!=", ">", ">=", "<", "<=", "in", "notin", "between"];
@@ -30,6 +31,7 @@ const isWhole = (v, lo, hi) => /^\d+$/.test(String(v ?? "").trim()) && Number(v)
 
 export function checkFilter(f) {
   const col = `${f.table}.${f.column}`;
+  if (f.op === "notmark") { const problem = markExcludeProblem(f.marks, LIMITS.filterValue); return problem ? { state: "invalid", error: problem } : { state: "ok" }; } // a combined Exclude of a mark, never "empty"
   if (TEXT_OPS.has(f.op)) {
     if (f.category && f.category !== "text") return { state: "invalid", error: `Text matching needs a text field — ${col} isn't one.` };
     if (blank(f.value)) return { state: "empty" };
@@ -70,6 +72,7 @@ export function checkFilter(f) {
  * carries its ranking measure (`wireTopBy` turns a calculated one into its tree); everything else as is.
  */
 export function serverFilter(f, { resolve, dateOnly, wireTopBy, wireCalc } = {}) {
+  if (f.op === "notmark") return markExcludeWire(f.marks); // one `NOT (a AND b)` calculation filter, like a filter on a calculated field
   if (typeof f.calc === "string") { // a calculated field: its tree rides along; never a top-N or relative date
     const ref = wireCalc ? wireCalc(f) : null;
     return ref ? { ...ref, op: f.op, value: f.value ?? "", values: f.values ?? null } : null;

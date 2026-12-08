@@ -37,7 +37,7 @@ Data sits on top; view controls sit on the chart ([design/layout.md](../../refer
   - **Swap Rows and Columns**.
   - **Clear sheet…** — asks to confirm once (`confirmDestructive`, button **Clear**; skipped when the sheet is empty), keeps the chart type.
   - **Fit** — Standard (a slot per category, the pane scrolls), Fit width, Fit height, Entire view (the fitted axis shares the pane; bottom labels turn upright rather than being hidden — only a date axis (or labels too close even upright) thins out).
-  - **Show title and caption** / **Show filter cards**.
+  - **Show title and caption**.
   - **Aggregate Measures** (Tableau's Analysis menu) — ticked: measures are aggregated per group. Unticked: one mark per source row ([Aggregate Measures off](#aggregate-measures-off)). Disabled, and ticked, on a chart type that can't draw it.
   - Fit and the toggles carry only a tick at the end of the row (radio-style for Fit); no icon, no extra text.
 - **Title and caption** under the view bar — click to edit, `Enter` saves, `Esc` cancels. Empty means the automatic one (the tab name, which follows a tab rename at once — the two always match both ways: renaming the tab replaces a title you had typed (`store.renameTab` clears `sheet.title`), and saving a new title renames the tab (an empty title only goes back to automatic; the title input holds up to 60 characters, the tab-name limit); "sum amount by customers.name · 2 filters"; a histogram says "distribution of orders.qty", a box plot "orders.qty by customers.country"). Printed too.

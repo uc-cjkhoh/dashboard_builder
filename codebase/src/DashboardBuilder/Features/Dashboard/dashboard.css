@@ -156,22 +156,19 @@
   padding: var(--s2) var(--s2); font-size: var(--fs-body);
   background: var(--enc-bg); border: 1px solid var(--enc-line); border-radius: var(--r); color: var(--enc-ink);
 }
-.ws-select__icon { font-weight: 700; }
 .ws-select__label { font-weight: 600; }
 .ws-select__btn {
   height: calc(var(--ctl-h) - 4px); padding: 0 var(--s2); font-size: var(--fs-body); font-weight: 600;
   color: var(--enc-ink); background: var(--surface); border: 1px solid var(--enc-line); border-radius: var(--r); cursor: pointer;
 }
 .ws-select__btn:hover { background: var(--surface-2); }
-.ws-select__btn.is-active { background: var(--enc-ink); color: var(--on-ink); border-color: var(--enc-ink); }
 .ws-select .iconbtn:hover { color: var(--accent); background: transparent; }
-/* The clicked mark as a card at the click (D180, D184): a header, the dimension values of the mark (field over value), a footer of actions for the whole mark. Fixed to the window (placed in dashboards.js placeSelectionCard); the page behind keeps its layout.
-   One inset all round (--s4): the rows and the footer pad 16px on every side, and the header gives its close button's own 8px back, so the icon on the left and the ✕ on the right both sit 16px from the edge and the section dividers are centred between their neighbours. */
+/* The clicked mark as a card at the click (D180, D184, D190), laid out like Tableau's mark tooltip: the dimension values of the mark (field then value) with a ✕ in the corner, then a footer of actions for the whole mark. Fixed to the window (placed in dashboards.js placeSelectionCard); the page behind keeps its layout.
+   One inset all round (--s4) on the rows and the footer; the rows leave room on the right for the ✕. */
 .ws-select--card { position: fixed; z-index: 30; display: grid; gap: 0; width: 320px; max-width: calc(100vw - 2 * var(--s4)); padding: 0; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--elev-8); color: var(--ink); font-size: var(--fs-body); }
 .ws-select--card :is(.ws-select__rows, .ws-select__foot) { padding: var(--s4); }
-.ws-select__head { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s2) var(--s2) var(--s4); border-bottom: 1px solid var(--line); }
-.ws-select__head .ws-select__icon { color: var(--enc-ink); }
-.ws-select__title { flex: 1; min-width: 0; font-weight: 600; }
+.ws-select--card .ws-select__close { position: absolute; top: var(--s1); right: var(--s1); } /* the ✕ sits in the corner of the values, like a tooltip's: no header row */
+.ws-select--card .ws-select__rows { padding-right: calc(var(--s4) + var(--s6)); } /* a value never runs under the ✕ */
 .ws-select__rows { display: grid; gap: var(--s2); }
 .ws-select__what { display: flex; align-items: baseline; gap: var(--s2); min-width: 0; } /* one line per value: field (muted) then value (bold) */
 .ws-select__field { flex: 0 1 auto; max-width: 50%; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -181,7 +178,6 @@
 .ws-select__foot > :last-child:nth-child(odd) { grid-column: 1 / -1; } /* a lone last action takes the full width, so the grid stays square on both sides */
 .ws-select--card .ws-select__btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); min-height: var(--ctl-h); height: auto; padding: var(--s1) var(--s2); color: var(--ink); background: var(--surface); border-color: var(--line-2); }
 .ws-select--card .ws-select__btn:hover { background: var(--surface-2); }
-.ws-select--card .ws-select__btn.is-active { background: var(--enc-ink); color: var(--on-ink); border-color: var(--enc-ink); }
 .ws-select--card .ws-select__btn:disabled { color: var(--ink-3); background: var(--surface); cursor: not-allowed; }
 .ws-select--card .ws-select__btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .ws-select__foot:empty { display: none; }
@@ -274,12 +270,11 @@
 .ws-toolfly select, .ws-toolfly .ws-period input[type="date"] { width: 100%; max-width: none; }
 .ws-toolfly .ws-period__row { display: grid; grid-template-columns: 1fr; gap: var(--s2); }
 /* The slot is the pills (a dashed drop zone, absent when there are none) over the Drop Field Here row. The row is a dashed-edge, full-width, non-interactive target: fields arrive by drag and drop from the field pane only (D156), there is no list to open. */
-.ws-filtercards.is-behind-fly { visibility: hidden; }
-.ws-toolfly .ws-filtercards { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--s4); }
+.ws-toolfly .ws-fcards { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--s4); }
 /* A filter card in the flyout is the panel's own content, not a card inside a card: no frame, a hairline between cards. One that is not applied keeps its dashed edge. */
 .ws-toolfly .ws-fcard { max-width: none; width: 100%; }
 .ws-toolfly .ws-fcard:not(.is-invalid) { padding: 0; border: 0; background: transparent; }
-.ws-toolfly .ws-fcard:not(.is-invalid) .ws-fcard__head > .iconbtn:last-child { margin-right: calc(-1 * var(--s2)); } /* ✕ glyph flush with the panel's, as in its head */
+.ws-toolfly .ws-fcard:not(.is-invalid) .ws-fcard__head > .iconbtn:last-child { margin-right: calc(-1 * var(--s2)); } /* the ⋯ glyph flush with the panel edge, as the panel head's ✕ is */
 .ws-toolfly .ws-fcard:not(.is-invalid) + .ws-fcard:not(.is-invalid) { padding-top: var(--s4); border-top: 1px solid var(--line); border-radius: 0; }
 /* Every Marks flyout's controls (colour-flyout-model.js, marks-flyout-model.js): the sections split by a hairline, no visible group labels (each carries an aria-label). */
 .ws-toolfly .ws-fmt-check { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--s6); } /* a 24 px hit target */
@@ -646,16 +641,22 @@
 .ws-loading__cancel { height: var(--ctl-h); }
 
 /* ---- filter cards (above the chart) and the new filter editors ---------- */
-.ws-filtercards { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: flex-start; }
+.ws-fcards { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: flex-start; }
 .ws-fcard { display: grid; gap: 4px; min-width: 150px; max-width: 280px; padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
 .ws-fcard.is-invalid { border-style: dashed; border-color: var(--danger-line); }
-.ws-fcard__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); } /* a narrow card wraps its operator and badge under the name, never squeezes the name away */
-.ws-fcard__head > .iconbtn:last-child { margin-left: auto; }
+.ws-fcard__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s1); }
+.ws-fcard__lead { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: var(--s1); min-width: 0; } /* a narrow card wraps its operator and badge under the name, never squeezes the name away; the menu keeps the far end */
 .ws-fcard__name { flex: 0 1 auto; min-width: 64px; max-width: 100%; font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-fcard__body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); font-size: var(--fs-body); }
 .ws-fcard__op { color: var(--ink-3); }
 .ws-fcard__list { display: grid; gap: 4px; max-height: 96px; overflow: auto; font-size: var(--fs-body); }
-.ws-fcard__item { display: flex; align-items: center; gap: var(--s1); cursor: pointer; }
+.ws-toolfly .ws-fcard__list { max-height: 240px; } /* the flyout is the place to read the whole list: tall enough to see many members, scrolling inside past that */
+.ws-fcard__head .iconbtn { min-width: var(--s6); min-height: var(--s6); } /* the fold chevron and the ⋯ menu are 24px targets */
+.ws-fcard__members { display: grid; gap: var(--s2); }
+.ws-fcard__members[hidden] { display: none; }
+.ws-fcard__search { width: 100%; }
+.ws-fcard__struck { color: var(--ink-3); text-decoration: line-through; } /* Exclude: a selected member is struck through as well as ticked (never colour alone) */
+.ws-fcard__item { display: flex; align-items: center; gap: var(--s1); min-height: var(--s6); cursor: pointer; }
 .ws-fcard__item input { margin: 0; width: 16px; height: 16px; }
 .ws-pill__top { display: inline-flex; align-items: center; gap: var(--s1); }
 .ws-pill__topn { width: 64px; flex: none; }

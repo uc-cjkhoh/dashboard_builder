@@ -139,7 +139,7 @@ Nothing here reaches the server; dashboards add no endpoint
 {
   columns: [pill], rows: [pill],      // ordered shelves; dimensions before measures
   color:   [pill],                    // Color encoding: one measure (continuous), or 1–3 categorical fields (combined members; LIMITS.colourFields)
-  filters: [{ db, table, column, category, op, value | values, param?, topBy?, bottom? }],   // param: P32; topBy / bottom: P30 top-N
+  filters: [{ db, table, column, category, op, value | values, param?, topBy?, bottom?, marks? }],   // param: P32; topBy / bottom: P30 top-N; marks: op "notmark" only, the keys of an excluded mark (D189)
   chartType: "bar",                   // see CHART_TYPES
   sort:      null | { by: fieldId, dir: "asc" | "desc" },
   selection: null | {...}, drill: null | {...}, pages: null | {...},
@@ -149,7 +149,6 @@ Nothing here reaches the server; dashboards add no endpoint
   tooltipFormats?: { [field]: { number?, decimals?, date? } },   // T01-19 per-field tooltip formats (≤ 24 fields); absent = the view's formats
   memberColors: {},              // T01-20 { "table.column": { member: "#rrggbb" } } (format.colorRamp brand|blue|green|amber|violet, colorMin / colorMax number|null, T03-19; colorScale auto|sequential|diverging (auto only on a worksheet the user adds; every older file stores sequential), colorFullRange? bool (diverging only; absent = symmetric), colorPair default|amber-violet|green-violet, colorCentre number|null; colorSteps 0|3–9, 0 = continuous)
   title: null | string, caption: null | string, showTitle: boolean,   // P23 (null = automatic)
-  showFilterCards: boolean,                                          // P30
   analytics: null | { ref: { kind, value?, param?, measure? }, band: { from, to, fromParam?, toParam? } | { kind: "stddev", k: 1|2|3 } | { kind: "percentile", lo, hi } | null, trend, trendMeasure?, forecast, forecastParam?, totals: { grand, sub } },   // P21
   urlAction: null | { label, template },   // P39 link action — https:// with {value}
   paramAction: null | { param },           // P39 parameter action — a click can set this parameter (id) to the mark's value
@@ -228,7 +227,7 @@ Nothing here reaches the server; dashboards add no endpoint
 | `marks.path` | pill \| null | orders line/area vertices |
 | `marks.angle` | pill \| null | radial magnitude (pie already maps its measure to angle) |
 | `pages` | `{ db, table, column, category, index, speed?, members? }` | the current member `members[index]` filters the view; `speed` is `slow` \| `fast` (absent = Medium, 1.5 s per step; Pages flyout → Speed); an unknown saved speed is reset to Medium and reported |
-| `selection` | `{ db, table, column, value, label, action, marks: [{ db, table, column, name, value, text, action }], at }` | a clicked mark: the primary's own fields, then every key of the mark with its own `action` (null \| `"keep"` \| `"exclude"`, D180); `at` the click `{ x, y }`; never saved |
+| `selection` | `{ db, table, column, value, label, marks: [{ db, table, column, name, value, text, kind }], at }` | a clicked mark, only a highlight with its card: the primary's own fields, then every key of the mark (`kind` text \| number \| boolean \| null); `at` the click `{ x, y }`; no action (Keep only / Exclude become saved `filters`, D188); never saved |
 | `drill` | `{ levels:[pill], depth, path:[{column, value, label}] }` | ≥2 levels from one table; `path.length === depth`; depth clamped to the levels |
 
 How each reaches the query: [worksheet-marks.md](../concepts/worksheet/worksheet-marks.md#marks). Every

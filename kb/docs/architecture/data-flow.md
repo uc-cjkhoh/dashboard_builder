@@ -30,7 +30,7 @@ How one request moves from connect to render and persistence, step by step. Read
    → [worksheet-query.md § Query lifecycle](../concepts/worksheet/worksheet-query.md#query-lifecycle),
    [clickhouse-integration.md](../reference/clickhouse-integration.md)
 6. **Render.** The client pivots the flat result into a crosstab or hands it to the ECharts adapter.
-   Clicks feed back into the plan as bound filters (click-to-filter, drill, pages).
+   Clicks feed back into the plan as bound filters: a dashboard click's cross-filter, a worksheet's Keep only / Exclude (saved as ordinary filters, D188), drill, pages.
    → [worksheet-charts.md](../concepts/worksheet/worksheet-charts.md), [worksheet-encodings.md](../concepts/worksheet/worksheet-encodings.md)
 7. **Persist.** Every change auto-saves the workbook to the browser; reconnecting restores it.
    → [workbook.md](../concepts/workbook/workbook.md)

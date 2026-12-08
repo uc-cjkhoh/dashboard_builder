@@ -150,14 +150,14 @@ try {
     await b.screenshot(join(SHOTS, 'bar-labels-light.png'));
   });
 
-  await check('click-selection: the chip shows the label, the Keep only filter carries the RAW value', async () => {
+  await check('click-selection: the card shows the label, the Keep only filter carries the RAW value', async () => {
     await clickBar('Asia Pacific');
     await waitFor(`!!document.querySelector('.ws-select')`, 'selection chip');
     must(/Asia Pacific/.test(await stripText('.ws-select')) && !/APAC/.test(await stripText('.ws-select')), `chip: ${await stripText('.ws-select')}`);
     await ev(`[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Keep only').click()`);
     await settle();
-    must((last().filters ?? []).some((f) => f.column === 'region' && f.op === '=' && f.value === 'APAC'), `filter: ${J(last().filters)}`);
-    await ev(`[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Clear selection')?.click()`);
+    must((last().filters ?? []).some((f) => f.column === 'region' && f.op === 'in' && J(f.values) === J(['APAC'])), `filter: ${J(last().filters)}`); // the saved filter holds the raw value (D188)
+    await ev(`document.querySelector('#ws-toolfly .iconbtn[aria-label="Close editor"]')?.click()`); // Keep only opens the Filters flyout
     await setSheet(base); await settle();
   });
 
@@ -169,7 +169,8 @@ try {
     must(/Ctor <i>/.test(await stripText('.ws-select')), `chip: ${await stripText('.ws-select')}`);
     await ev(`[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Keep only').click()`);
     await settle();
-    must((last().filters ?? []).some((f) => f.column === 'region' && f.value === 'constructor'), `filter: ${J(last().filters)}`);
+    must((last().filters ?? []).some((f) => f.column === 'region' && J(f.values) === J(['constructor'])), `filter: ${J(last().filters)}`);
+    await ev(`document.querySelector('#ws-toolfly .iconbtn[aria-label="Close editor"]')?.click()`);
     await setSheet(base); await settle();
   });
 
@@ -193,24 +194,29 @@ try {
 
   await check('filter lists show the label with the raw value beside it; ticking one stores the RAW value', async () => {
     await setSheet(`s.filters = [{ db: 'shop', table: 'orders', column: 'region', category: 'text', op: 'in', values: [] }]`);
-    await waitFor(`document.querySelectorAll('.ws-fcard__item').length === 5`, 'filter checklist');
-    const rows = await ev(`[...document.querySelectorAll('.ws-fcard__item')].map((r) => [r.textContent, r.title, r.querySelector('input').checked])`);
+    await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`); // the cards live in the Filters flyout (D189)
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__item:not(.ws-fcard__all)').length === 5`, 'filter checklist');
+    const rows = await ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard__item:not(.ws-fcard__all)')].map((r) => [r.textContent, r.title, r.querySelector('input').checked])`);
     must(rows[0][0].startsWith('Asia Pacific') && rows[0][0].includes('APAC') && rows[0][1] === 'APAC', `row 0: ${J(rows[0])}`);
     must(rows[1][0] === 'EU' && rows[1][1] === '', `an unlabelled member is unchanged: ${J(rows[1])}`);
-    await ev(`document.querySelector('.ws-fcard__item input').click()`);
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__item:not(.ws-fcard__all) input').click()`);
     await settle();
-    must((last().filters ?? []).some((f) => f.column === 'region' && J(f.values) === J(['APAC'])), `filter: ${J(last().filters)}`);
+    const held = await ev(`import('/features/Core/store.js').then((m) => JSON.stringify(m.activeWorksheet().sheet.filters))`).then(JSON.parse); // the sheet, not the last request: the identical query from the Keep only check is served from the cache
+    must(held.some((f) => f.column === 'region' && J(f.values) === J(['APAC'])), `filter: ${J(held)}`);
     await b.screenshot(join(SHOTS, 'filter-labels-light.png'));
+    await ev(`document.querySelector('#ws-toolfly .iconbtn[aria-label="Close editor"]')?.click()`);
     await setSheet(base); await settle();
   });
 
   await check('filter cards design probe: a not in card and a contains card, light / dark / One Dark (D185)', async () => {
     await setSheet(`s.filters = [{ db: 'shop', table: 'orders', column: 'region', category: 'text', op: 'notin', values: ['APAC'] }, { db: 'shop', table: 'orders', column: 'region', category: 'text', op: 'contains', value: 'E' }]`);
-    await waitFor(`document.querySelectorAll('.ws-fcard').length === 2 && document.querySelectorAll('.ws-fcard__item').length === 5`, 'two cards');
+    await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`);
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 2 && document.querySelectorAll('#ws-toolfly .ws-fcard__item:not(.ws-fcard__all)').length === 5`, 'two cards');
     const { designProbe, formatProbe } = await import('./design-probe.mjs');
-    const r = await designProbe(ev, '.ws-filtercards', { sleep: b.sleep });
+    const r = await designProbe(ev, '#ws-toolfly .ws-fcards', { sleep: b.sleep });
     console.log('filter cards probe: ' + (r.findings.length ? '\n' + formatProbe(r) : 'no findings'));
     await b.screenshot(join(SHOTS, 'filter-cards-probe.png'));
+    await ev(`document.querySelector('#ws-toolfly .iconbtn[aria-label="Close editor"]')?.click()`);
     await setSheet(base); await settle();
   });
 

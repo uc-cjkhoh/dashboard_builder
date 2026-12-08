@@ -1,5 +1,5 @@
 // Browser checks for the Filters flyout's member checklists (D187): ticked = in the view; Keep ticks its values, Exclude ticks all but its own, a tick edits the filter,
-// and the Selected mark reads as checklists too. (Set-up copied from labels-ui.mjs.): the real dev app (APP_URL, default http://localhost:5203)
+// and the selection card's Keep only / Exclude become those filters (D188). (Set-up copied from labels-ui.mjs.): the real dev app (APP_URL, default http://localhost:5203)
 // in headless Chromium, driven over the DevTools protocol (tests/live/cdp.mjs), every /api/* call answered by a mock — the mock
 // "server" even evaluates the calculation tree it is sent, so a group field's categories come from the tree the client built.
 // Run:  node tests/live/filter-members-ui.mjs   (start the app first: cd src/DashboardBuilder && dotnet run --no-launch-profile --urls http://localhost:5203)
@@ -116,34 +116,40 @@ try {
 
 
   const openFilters = async () => { if (!(await ev(`!!document.querySelector('#ws-toolfly .ws-fcard')`))) await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`); await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__item').length > 0`, 'flyout checklist'); };
-  const items = () => ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard__item')].map((r) => [r.textContent.trim(), r.querySelector('input').checked, r.querySelector('input').disabled])`);
+  const items = () => ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard__item:not(.ws-fcard__all)')].filter((r) => !r.hidden).map((r) => [r.textContent.trim(), r.querySelector('input').checked, r.querySelector('input').disabled])`);
+  const allOf = (i = 0) => ev(`document.querySelectorAll('#ws-toolfly .ws-fcard')[${i}].querySelector('.ws-fcard__all input').checked`);
   const heads = () => ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard__head')].map((h) => h.textContent.replace(/\s+/g, ' ').trim())`);
-  const untick = (i) => ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__item input')[${i}].click()`);
-  const mark = (action) => `s.selection = { db: 'shop', table: 'orders', column: 'region', value: 'EU', label: 'region = EU', action: ${J(action)}, hidden: true, marks: [{ db: 'shop', table: 'orders', column: 'region', name: 'orders.region', value: 'EU', text: 'EU', kind: 'text' }], at: null }`;
+  const untick = (i) => ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__item:not(.ws-fcard__all) input')[${i}].click()`);
+  const cardMenu = async (i, label) => { await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard .ws-fcard__menu')[${i}].click()`); await waitFor(`!!document.querySelector('.ctx-menu')`, 'the card menu'); await ev(`[...document.querySelectorAll('.ctx-menu .menu__item')].find((x) => x.textContent.trim() === ${J(label)}).click()`); await settle(); };
+  const mark = () => `s.selection = { db: 'shop', table: 'orders', column: 'region', value: 'EU', label: 'region = EU', marks: [{ db: 'shop', table: 'orders', column: 'region', name: 'orders.region', value: 'EU', text: 'EU', kind: 'text' }], at: null }`;
+  const sheetNow = () => ev(`import('/features/Core/store.js').then((m) => JSON.stringify({ f: m.activeWorksheet().sheet.filters, sel: m.activeWorksheet().sheet.selection }))`).then(JSON.parse); // read the sheet: an identical query from an earlier check is served from the cache
+  const applyOnCard = async (fk) => { await waitFor(`!!document.querySelector('.ws-select--card [data-fk="${fk}"]')`, 'the selection card'); await ev(`document.querySelector('.ws-select--card [data-fk="${fk}"]').click()`); await openFilters(); };
 
-  await check('Keep (`in`) ticks its own values; ticking another adds it', async () => {
+  await check('Include (`in`): the selected members are ticked and "(All)" is not; ticking another selects it too', async () => {
     await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]`);
     await openFilters();
     must(J(await items()) === J([['APAC', false, false], ['EU', true, false], ['US', false, false], ['constructor', false, false], ['—', false, false]]), J(await items()));
+    must((await allOf()) === false, '(All) is ticked while a member is selected');
     await untick(2); await settle();
     must(J(last().filters.map((x) => [x.op, x.values])) === J([['in', ['EU', 'US']]]), J(last().filters));
   });
 
-  await check('Exclude (`notin`) ticks every member except its own; the head says Exclude; unticking excludes another; the empty member stays ticked and disabled', async () => {
+  await check('Exclude (`notin`): the excluded members are ticked and struck through, the head says Exclude; ticking excludes another; the empty member can\'t be ticked', async () => {
     await setSheet(`s.filters = [f('region', 'text', { op: 'notin', values: ['APAC'] })]`);
     await openFilters();
-    must(J(await items()) === J([['APAC', false, false], ['EU', true, false], ['US', true, false], ['constructor', true, false], ['—', true, true]]), J(await items()));
+    must(J(await items()) === J([['APAC', true, false], ['EU', false, false], ['US', false, false], ['constructor', false, false], ['—', false, true]]), J(await items()));
     must((await heads())[0].includes('Exclude'), J(await heads()));
+    must(await ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard__struck')].map((x) => x.textContent).join() === 'APAC' && getComputedStyle(document.querySelector('#ws-toolfly .ws-fcard__struck')).textDecorationLine === 'line-through'`), 'the excluded member is not struck through');
     await untick(1); await settle();
     must(J(last().filters.map((x) => [x.op, x.values])) === J([['notin', ['APAC', 'EU']]]), J(last().filters));
-    await openFilters(); await untick(0); await settle(); // ticking APAC again brings it back
+    await openFilters(); await untick(0); await settle(); // unticking APAC brings it back
     must(J(last().filters.map((x) => [x.op, x.values])) === J([['notin', ['EU']]]), J(last().filters));
   });
 
   await check('a single `!=` / `=` on a text field reads as a checklist and a tick turns it into the list', async () => {
     await setSheet(`s.filters = [f('region', 'text', { op: '!=', value: 'EU' })]`);
     await openFilters();
-    must(J((await items()).map((r) => r[1])) === J([true, false, true, true, true]), J(await items()));
+    must(J((await items()).map((r) => r[1])) === J([false, true, false, false, false]), J(await items()));
     await untick(2); await settle();
     must(J(last().filters.map((x) => [x.op, x.values])) === J([['notin', ['EU', 'US']]]), J(last().filters));
     await setSheet(`s.filters = [f('region', 'text', { op: '=', value: 'US' })]`);
@@ -153,30 +159,123 @@ try {
     await waitFor(`!document.querySelector('#ws-toolfly .ws-fcard__item') && !!document.querySelector('#ws-toolfly .ws-fcard input')`, 'a blank `=` keeps its text box');
   });
 
-  await check('the Selected mark: Keep only ticks the kept value; a tick makes it an ordinary `in` filter and the mark goes', async () => {
-    await setSheet(`s.filters = []; ${mark('keep')}`);
+  await check('"(All)" is ticked while nothing is selected and clears the selection when clicked; the search box narrows the list and its text survives a tick; the card menu switches Include / Exclude values and removes the filter (D190)', async () => {
+    await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: [] })]`);
     await openFilters();
-    must(J((await items()).map((r) => r[1])) === J([false, true, false, false, false]), J(await items()));
-    must((await heads())[0].includes('Selected mark'), J(await heads()));
-    await untick(2); await settle();
-    const st = JSON.parse(await ev(`import('/features/Core/store.js').then((m) => JSON.stringify({ f: m.activeWorksheet().sheet.filters, sel: m.activeWorksheet().sheet.selection }))`)); // read the sheet: an identical query from an earlier check is served from the cache
-    must(J(st.f.map((x) => [x.column, x.op, x.values])) === J([['region', 'in', ['EU', 'US']]]) && st.sel === null, J(st));
-    must(await ev(`!document.querySelector('.ws-select--card') && !document.querySelector('#ws-toolfly .ws-pill--mark')`), 'the selection is still there');
+    must((await allOf()) === true && (await items()).every((r) => r[1] === false), '(All) with nothing selected: ' + J(await items()));
+    await ev(`(() => { const s = document.querySelector('#ws-toolfly .ws-fcard__search'); s.value = 'ap'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    must(J((await items()).map((r) => r[0])) === J(['APAC']), 'the search "ap": ' + J(await items()));
+    await untick(0); await settle(); // select APAC while the search is typed
+    must(await ev(`document.querySelector('#ws-toolfly .ws-fcard__search').value === 'ap'`), 'the search text was lost by the tick');
+    must(J((await items()).map((r) => r[0])) === J(['APAC']) && (await allOf()) === false, 'after the tick: ' + J(await items()));
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__all input').click()`); await settle();
+    const st = await sheetNow();
+    must(J(st.f.map((x) => [x.op, x.values])) === J([['in', []]]), '(All) did not clear the selection: ' + J(st.f));
+    await untick(0); await settle(); // APAC again
+    await cardMenu(0, 'Exclude values');
+    let held = await sheetNow();
+    must(J(held.f.map((x) => [x.op, x.values])) === J([['notin', ['APAC']]]), 'Exclude values keeps the selection: ' + J(held.f));
+    must((await heads())[0].includes('Exclude'), J(await heads()));
+    await cardMenu(0, 'Include values');
+    held = await sheetNow();
+    must(J(held.f.map((x) => [x.op, x.values])) === J([['in', ['APAC']]]), 'Include values: ' + J(held.f));
+    await cardMenu(0, 'Remove filter');
+    held = await sheetNow();
+    must(held.f.length === 0, 'Remove filter left: ' + J(held.f));
   });
 
-  await check('the Selected mark: Exclude ticks everything but the excluded value; unticking another makes a `notin`', async () => {
-    await setSheet(`s.filters = []; ${mark('exclude')}`);
-    await openFilters();
-    must(J((await items()).map((r) => r[1])) === J([true, false, true, true, true]), J(await items()));
+  await check('the card\'s Keep only makes an ordinary `in` filter ticking the kept value; the card and the selection go; a tick edits it', async () => {
+    await setSheet(`s.filters = []; ${mark()}`);
+    await applyOnCard('keep');
+    must(J((await items()).map((r) => r[1])) === J([false, true, false, false, false]), J(await items()));
+    must(!(await heads())[0].includes('Selected mark'), 'the card still says Selected mark: ' + J(await heads()));
+    let st = await sheetNow();
+    must(J(st.f.map((x) => [x.column, x.op, x.values])) === J([['region', 'in', ['EU']]]) && st.sel === null, J(st));
+    must(await ev(`!document.querySelector('.ws-select--card') && !document.querySelector('#ws-toolfly .ws-pill--mark')`), 'the card or a Selected mark pill is still there');
+    await untick(2); await settle();
+    st = await sheetNow();
+    must(J(st.f.map((x) => [x.column, x.op, x.values])) === J([['region', 'in', ['EU', 'US']]]), J(st));
+  });
+
+  await check('the card\'s Exclude makes a `notin` filter with the excluded value ticked and struck through; ticking another excludes it too', async () => {
+    await setSheet(`s.filters = []; ${mark()}`);
+    await applyOnCard('exclude');
+    must(J((await items()).map((r) => r[1])) === J([false, true, false, false, false]), J(await items())); // the excluded member is the ticked one (struck through)
+    must((await heads())[0].includes('Exclude'), J(await heads()));
     await untick(0); await settle();
     must(J(last().filters.map((x) => [x.column, x.op, x.values])) === J([['region', 'notin', ['EU', 'APAC']]]), J(last().filters));
   });
 
-  await check('a several-key Exclude stays one line of text (no checklist)', async () => {
-    await setSheet(`s.filters = []; s.selection = { db: 'shop', table: 'orders', column: 'region', value: 'EU', label: 'x', action: 'exclude', hidden: true, marks: [{ db: 'shop', table: 'orders', column: 'region', name: 'orders.region', value: 'EU', text: 'EU', kind: 'text' }, { db: 'shop', table: 'orders', column: 'sku', name: 'orders.sku', value: 'sku-01', text: 'sku-01', kind: 'text' }], at: null }`);
-    if (!(await ev(`!!document.querySelector('#ws-toolfly .ws-pill')`))) await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`);
-    await waitFor(`!!document.querySelector('#ws-toolfly .ws-pill--mark')`, 'the Selected mark pill');
-    must(await ev(`!document.querySelector('#ws-toolfly .ws-fcard__item')`), 'a checklist appeared for a several-key Exclude');
+  await check('Exclude on a mark of several values saves ONE `notmark` filter (NOT (a AND b)) and the card says Excluded mark; Keep only on it saves a list per key', async () => {
+    const two = `s.selection = { db: 'shop', table: 'orders', column: 'region', value: 'EU', label: 'x', marks: [{ db: 'shop', table: 'orders', column: 'region', name: 'orders.region', value: 'EU', text: 'EU', kind: 'text' }, { db: 'shop', table: 'orders', column: 'sku', name: 'orders.sku', value: 'sku-01', text: 'sku-01', kind: 'text' }], at: null`;
+    await setSheet(`s.filters = []; ${two} }`);
+    await waitFor(`!!document.querySelector('.ws-select--card [data-fk="exclude"]')`, 'the card');
+    must(await ev(`!document.querySelector('.ws-select--card [data-fk="exclude"]').disabled`), 'Exclude is not offered for two values');
+    await ev(`document.querySelector('.ws-select--card [data-fk="exclude"]').click()`); await settle();
+    let st = await sheetNow();
+    must(st.f.length === 1 && st.f[0].op === 'notmark' && st.f[0].marks.length === 2 && st.sel === null, J(st));
+    must(last().filters.length === 1 && last().filters[0].column === 'Exclude selected mark' && last().filters[0].calc.k === 'not', 'the request carries one calculation filter: ' + J(last().filters));
+    await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard')`, 'the card in the flyout');
+    const card = await ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard')].map((c) => c.textContent.replace(/\\s+/g, ' ').trim())`);
+    must(card.length === 1 && /Excluded mark/.test(card[0]) && /orders\.region = EU and orders\.sku = sku-01/.test(card[0]), J(card));
+    must(await ev(`document.querySelectorAll('#ws-toolfly .ws-pill--filter .ws-pill__cond').length === 1 && /excluded/.test(document.querySelector('#ws-toolfly .ws-pill--filter').textContent)`), 'the pill reads excluded');
+    await setSheet(`s.filters = []; ${two} }`);
+    await ev(`document.querySelector('.ws-select--card [data-fk="exclude"]').click()`); await settle(); // the same mark again adds nothing
+    await setSheet(`${two} }`);
+    await ev(`document.querySelector('.ws-select--card [data-fk="exclude"]').click()`); await settle();
+    st = await sheetNow();
+    must(st.f.length === 1, 'the same exclusion twice added a second filter: ' + J(st.f.map((x) => x.op)));
+    await cardMenu(0, 'Remove filter');
+    st = await sheetNow();
+    must(st.f.length === 0 && st.sel === null, 'removing it left something: ' + J(st));
+    await setSheet(`s.filters = []; ${two} }`);
+    await ev(`document.querySelector('.ws-select--card [data-fk="keep"]').click()`); await settle();
+    st = await sheetNow();
+    must(J(st.f.map((x) => [x.column, x.op, x.values])) === J([['region', 'in', ['EU']], ['sku', 'in', ['sku-01']]]) && st.sel === null, J(st));
+  });
+
+  await check('a filter card folds under its head: no query, the state survives a tick; the list scrolls inside', async () => {
+    await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]; s.selection = null`);
+    await openFilters();
+    const n = queries.length;
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__fold').click()`);
+    must(await ev(`document.querySelector('#ws-toolfly .ws-fcard__members').hidden && document.querySelector('#ws-toolfly .ws-fcard__fold').getAttribute('aria-expanded') === 'false'`), 'the list did not fold');
+    must(queries.length === n, 'folding sent a query');
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__fold').click()`);
+    must(await ev(`!document.querySelector('#ws-toolfly .ws-fcard__members').hidden`), 'the list did not open again');
+    must(await ev(`getComputedStyle(document.querySelector('#ws-toolfly .ws-fcard__list')).overflowY === 'auto'`), 'the list does not scroll inside');
+  });
+
+  await check('a folded card stays folded while another card is ticked', async () => {
+    await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] }), f('sku', 'text', { op: 'in', values: ['sku-01'] })]; s.selection = null`);
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 2 && document.querySelectorAll('#ws-toolfly .ws-fcard__item').length > 5`, 'both cards');
+    await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__fold')[0].click()`); // fold the region card
+    await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard')[1].querySelectorAll('.ws-fcard__item input')[3].click()`); await settle(); // tick a sku in the other card
+    const st = await ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard')].map((c) => [c.querySelector('.ws-fcard__fold').getAttribute('aria-expanded'), c.querySelector('.ws-fcard__members').hidden])`);
+    must(J(st) === J([['false', true], ['true', false]]), 'after the tick: ' + J(st));
+    must(await ev(`!document.querySelector('.ws-filtercards, .ws-fcards:not(#ws-toolfly *)')`), 'a strip of filter cards is on the page outside the flyout (D189)');
+    await setSheet(`s.filters = []`);
+  });
+
+  await check('design probe: the flyout with a Keep card, a folded card, an Exclude card, a text-match card, an excluded mark and an invalid card (D187-D190), in light, dark and One Dark', async () => {
+    const m = (c, v) => `{ db: 'shop', table: 'orders', column: '${c}', name: 'orders.${c}', value: '${v}', text: '${v}', kind: 'text' }`;
+    await setSheet(`s.selection = null; s.filters = [f('region', 'text', { op: 'in', values: ['EU'] }), f('sku', 'text', { op: 'notin', values: ['sku-01'] }), f('region', 'text', { op: 'contains', value: 'E' }), { db: 'shop', table: 'orders', column: 'region', category: 'text', op: 'notmark', marks: [${m('region', 'EU')}, ${m('sku', 'sku-02')}] }, { db: 'shop', table: 'orders', column: 'amount', category: 'numeric', op: 'between', values: ['1', ''] }]`); // the last is an invalid card (a half range: the dashed .is-invalid state)
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 5 && document.querySelectorAll('#ws-toolfly .ws-fcard__item').length > 5 && !!document.querySelector('#ws-toolfly .ws-fcard.is-invalid')`, 'five cards, one invalid');
+    await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__fold')[1].click()`); // fold the second
+    await b.sleep(300);
+    const { designProbe, formatProbe } = await import('./design-probe.mjs');
+    const setScheme = (s) => ev(`(() => { const d = document.documentElement.dataset; if (${J(s)} === 'light') { delete d.scheme; delete d.look; } else { d.scheme = 'dark'; if (${J(s)} === 'onedark') d.look = 'onedark'; else delete d.look; } return true; })()`);
+    for (const width of [1400, 760]) { // the widest and a narrow window (the flyout is min(320px, pane − 16px) wide)
+      await b.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      await b.sleep(500);
+      const r = await designProbe(ev, '#ws-toolfly .ws-toolpanel', { sleep: b.sleep, settle: 1000 }); // a long settle: five cards of tokens finish their transition before the colours are read
+      console.log(`filters flyout probe @${width}: ` + (r.findings.length ? '\n' + formatProbe(r) : 'no findings'));
+      for (const s of ['light', 'dark', 'onedark']) { await setScheme(s); await b.sleep(500); await b.screenshot(join(SHOTS, `filters-flyout-${width}-${s}.png`)); }
+      await setScheme('light');
+    }
+    await b.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    console.log('small buttons in the flyout: ' + J(await ev(`[...document.querySelectorAll('#ws-toolfly button')].filter((x) => x.getBoundingClientRect().width < 24 || x.getBoundingClientRect().height < 24).map((x) => x.className + ' in ' + x.parentElement.className)`)));
+    await setSheet(`s.filters = []`);
   });
 
   if (b.consoleErrors.length) console.log('page exceptions:\n  ' + b.consoleErrors.join('\n  '));

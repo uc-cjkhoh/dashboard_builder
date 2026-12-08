@@ -9,6 +9,7 @@ import { cleanHaving, checkHaving } from "../Dashboard/having-model.js";
 import { emptySheet, defaultFormat } from "../Core/store.js";
 import { LIMITS, text, isFraction } from "../Core/validate.js";
 import { aggsFor } from "../Dashboard/filter-rules.js";
+import { markExcludeProblem } from "../Dashboard/mark-exclude.js";
 import { CASTS } from "../Dashboard/cast-model.js";
 import { ZOOM_MIN, ZOOM_MAX } from "../Canvas/canvas-zoom.js";
 import { cleanMemberAliases } from "../Dashboard/member-labels.js";
@@ -424,6 +425,13 @@ function cleanPill(raw, where, issues, needCategory = true) {
 // Filters (a sheet's, or the workbook's shared ones): pills with a known op and text value(s).
 export function cleanFilters(list, where, issues, max, { calc = true } = {}) {
   return cleanPills(list, where, issues, max, false).filter((f) => {
+    if (f.op === "notmark") { // "exclude this mark" over several keys (D189): a sheet's own filter only, every key well-formed; kept to the fields it needs
+      const problem = !calc ? "can't be shared" : markExcludeProblem(f.marks, LIMITS.filterValue);
+      if (problem) { issues.push(`${where}: an excluded mark was removed — ${problem}`); return false; }
+      f.marks = f.marks.map((m) => ({ db: m.db, table: m.table, column: m.column, name: typeof m.name === "string" ? m.name : null, value: m.value, text: typeof m.text === "string" ? m.text : m.value, kind: m.kind }));
+      delete f.value; delete f.values;
+      return true;
+    }
     // A sheet's filter may be on a calculated field (never a Top-N); a shared one may not (it must apply to every dashboard's own tables).
     if (f.calc !== undefined && (!calc || (f.op === "top" || f.op === "relative"))) { issues.push(`${where}: a calculated field can't be used ${calc ? "in a Top-N or relative-date filter" : "as a shared filter"} — removed.`); return false; }
     const multi = f.op === "in" || f.op === "notin" || f.op === "between";
@@ -504,7 +512,6 @@ export function sanitizeSheet(saved, where, issues) {
   }
   sheet.memberColors = cleanMemberColors(s.memberColors, where, issues);
   { const shapes = cleanMemberShapes(s.memberShapes, where, issues); if (shapes) sheet.memberShapes = shapes; } // Edit member shapes: the key exists only once a member has one, so older files round-trip unchanged
-  sheet.showFilterCards = s.showFilterCards !== false;
   sheet.analytics = cleanAnalytics(s.analytics, where, issues);
   if (s.disaggregate === true) sheet.disaggregate = true; // Aggregate Measures off: the key exists only once it is off, so older files round-trip
   { const c = cleanCollapsed(s.collapsed, where, issues); if (c) sheet.collapsed = c; }

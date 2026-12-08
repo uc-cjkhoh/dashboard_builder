@@ -128,7 +128,6 @@
         "title": "Revenue by region",
         "caption": "Q3 view",
         "showTitle": true,
-        "showFilterCards": true,
         "analytics": null,
         "paramAction": null,
         "urlAction": null
@@ -238,7 +237,6 @@
         "title": null,
         "caption": null,
         "showTitle": true,
-        "showFilterCards": true,
         "analytics": null,
         "paramAction": null,
         "urlAction": null
@@ -322,7 +320,6 @@
         "title": null,
         "caption": null,
         "showTitle": true,
-        "showFilterCards": true,
         "analytics": null,
         "paramAction": null,
         "urlAction": null
@@ -407,7 +404,6 @@
         "title": null,
         "caption": null,
         "showTitle": true,
-        "showFilterCards": true,
         "analytics": null,
         "paramAction": null,
         "urlAction": null
@@ -524,7 +520,6 @@
         "title": "Revenue by region",
         "caption": "Q3 view",
         "showTitle": true,
-        "showFilterCards": true,
         "analytics": null,
         "paramAction": null,
         "urlAction": null
@@ -620,7 +615,6 @@
         "title": null,
         "caption": null,
         "showTitle": true,
-        "showFilterCards": true,
         "analytics": null,
         "paramAction": null,
         "urlAction": null
@@ -734,7 +728,6 @@
         "title": null,
         "caption": null,
         "showTitle": true,
-        "showFilterCards": true,
         "analytics": null,
         "paramAction": null,
         "urlAction": null
