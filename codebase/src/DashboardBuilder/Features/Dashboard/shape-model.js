@@ -27,10 +27,22 @@ const ring = (pts, k = 0.56) => `${poly(pts)}${poly(pts.map(([x, y]) => [10 + (x
 const bar = (w, h, deg) => rotate([[10 - w / 2, 10 - h / 2], [10 + w / 2, 10 - h / 2], [10 + w / 2, 10 + h / 2], [10 - w / 2, 10 + h / 2]], deg);
 const PLUS = [[8, 3], [12, 3], [12, 8], [17, 8], [17, 12], [12, 12], [12, 17], [8, 17], [8, 12], [3, 12], [3, 8], [8, 8]];
 const ARROW_UP = [[10, 2.5], [16.5, 9.5], [12.5, 9.5], [12.5, 17.5], [7.5, 17.5], [7.5, 9.5], [3.5, 9.5]];
+/** The part of a polygon left of x = 10 (Sutherland–Hodgman against one half-plane: enough for a half-filled rating star). */
+const clipLeft = (pts) => pts.flatMap((p, i) => {
+  const q = pts[(i + 1) % pts.length], inP = p[0] <= 10, inQ = q[0] <= 10;
+  const cut = [10, p[1] + ((10 - p[0]) / (q[0] - p[0])) * (q[1] - p[1])];
+  return inP ? (inQ ? [q] : [cut]) : (inQ ? [cut, q] : []);
+});
+const mirror = (pts) => pts.map(([x, y]) => [20 - x, y]);
+const clipRight = (pts) => mirror(clipLeft(mirror(pts)));
+const shrink = (pts, k) => pts.map(([x, y]) => [10 + (x - 10) * k, 10 + (y - 10) * k]);
+const STAR = starPts(5, 8, 3.4);
+const HEART = "M10 16.5C3.5 11.8 2.6 7.4 5.4 5.2 7.4 3.7 9.3 4.7 10 6.4 10.7 4.7 12.6 3.7 14.6 5.2 17.4 7.4 16.5 11.8 10 16.5z";
+const THUMB = [[[3, 9], [6.5, 9], [6.5, 17], [3, 17]], [[7.5, 9], [10.5, 2.5], [12.4, 3.1], [11.6, 8], [16.6, 8], [17.5, 9.2], [16.4, 15.6], [15.4, 17], [7.5, 17]]];
 const DIRECTIONS = [["n", "up", 0], ["ne", "up-right", 45], ["e", "right", 90], ["se", "down-right", 135], ["s", "down", 180], ["sw", "down-left", 225], ["w", "left", 270], ["nw", "up-left", 315]];
 const shape = (key, name, glyph) => Object.freeze([key, name, `path://${glyph}`, glyph]);
 
-/** { key, name, shapes: [[key, name, ECharts symbol, glyph]] } — Default (ten shapes: the seven above, then a plus, a cross and a star), Outline, Arrows and Weather. Shape keys are unique across palettes, so a member stores its key alone. */
+/** { key, name, shapes: [[key, name, ECharts symbol, glyph]] } — Default (ten shapes: the seven above, then a plus, a cross and a star), Outline, Arrows, Weather, Ratings and Geometry (D182). Shape keys are unique across palettes, so a member stores its key alone. */
 export const SHAPE_PALETTES = Object.freeze([
   { key: "default", name: "Default", shapes: [...SHAPE_CHOICES, shape("plus", "Plus", poly(PLUS)), shape("cross", "Cross", poly(rotate(PLUS, 45))), shape("star", "Star", poly(starPts(5, 8, 3.4)))] },
   { key: "outline", name: "Outline", shapes: [
@@ -50,6 +62,22 @@ export const SHAPE_PALETTES = Object.freeze([
     shape("snowflake", "Snowflake", [bar(1.8, 15, 0), bar(1.8, 15, 60), bar(1.8, 15, 120)].map(poly).join("")),
     shape("bolt", "Lightning", "M11.5 2L4.5 11h4.5l-1 7 7-9.5h-4.5z"),
     shape("drop", "Raindrop", "M10 2.5C7 6.5 4.5 9.2 4.5 12a5.5 5.5 0 0 0 11 0c0-2.8-2.5-5.5-5.5-9.5z"),
+  ] },
+  { key: "ratings", name: "Ratings", shapes: [ // an empty, a half and a full star, then the verdicts: Tableau's rating shapes
+    shape("star-empty", "Star, empty", ring(STAR, 0.5)),
+    shape("star-half", "Star, half", `${poly(clipLeft(STAR))}${poly(clipRight(STAR))}${poly(clipRight(shrink(STAR, 0.5)).reverse())}`),
+    shape("star-full", "Star, full", poly(STAR)),
+    shape("thumb-up", "Thumbs up", THUMB.map(poly).join("")),
+    shape("thumb-down", "Thumbs down", THUMB.map((t) => poly(rotate(t, 180))).join("")),
+    shape("heart", "Heart", HEART),
+  ] },
+  { key: "geometry", name: "Geometry", shapes: [
+    shape("geo-pentagon", "Pentagon", poly(ngon(5, 7.5))),
+    shape("geo-hexagon", "Hexagon", poly(ngon(6, 7.5, 0))),
+    shape("geo-octagon", "Octagon", poly(ngon(8, 7.5, -22.5))),
+    shape("geo-triangle-down", "Triangle down", poly(rotate([[10, 3.5], [17, 16], [3, 16]], 180))),
+    shape("geo-kite", "Kite", poly([[10, 2.5], [15.5, 8], [10, 17.5], [4.5, 8]])),
+    shape("geo-bowtie", "Bow tie", poly([[3, 4.5], [10, 9.5], [17, 4.5], [17, 15.5], [10, 10.5], [3, 15.5]])),
   ] },
 ].map((p) => Object.freeze({ ...p, shapes: Object.freeze(p.shapes) })));
 export const SHAPE_PALETTE_DEFAULT = SHAPE_PALETTES[0];
@@ -187,4 +215,10 @@ export function shapesByName(fieldMap, members) {
     if (has(fieldMap, k) && isShapeKey(fieldMap[k])) out.set(name, fieldMap[k]);
   }
   return out;
+}
+
+/** A note when more members wear shapes than the Default palette holds, so some repeat (Tableau's advice: keep the shape categories few): null when they all have their own. */
+export function shapeCountNote(members) {
+  const n = SHAPE_PALETTE_DEFAULT.shapes.length;
+  return Number.isInteger(members) && members > n ? `${members} members share ${n} shapes, so some repeat — filter the field or group its members to keep the points readable.` : null;
 }

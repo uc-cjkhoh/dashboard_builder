@@ -13,7 +13,8 @@ Each Filters pill is a column + operator + value. A new filter on a **text** fie
 - **Excluding each other:** two applied filters on one field (`=`, `in`, `not in`) that cannot both be true warn on both pills (tooltip + warning icon) and in the line under the view: "These two filters on orders.status exclude each other."
 - **Empty result:** when filters, a date range, pages, a drill level or a Keep only / Exclude selection are in play the chart says "No rows match the filters."; otherwise "No data for these fields."
 - **Top N** outside 1–1000 is refused (not applied) with "Top N must be 1–1000." on the pill. A measure filter's badge groups thousands ("≥ 1,000,000").
-- **Keep only / Exclude** shows on the Filters tile (count and a pill, "Keep only Malaysia"; ✕ clears it). It is still the selection, not a saved filter.
+- **Keep only / Exclude** shows on the Filters tile: one pill per key of the selected mark that has an action, with a **Selected mark** badge ("Exclude orders.region = EU"); ✕ on a pill takes only that action off ([D180](../../decisions/decisions-filters.md)). It is still the selection, not a saved filter.
+- **The flyout's rows** ([D181](../../decisions/decisions-filters.md)): each filter is one full-width pill: the field in bold, then how it filters and its values on the next line (wrapping, never cut off). A shared filter carries **All dashboards**.
 - A pill's menu inside the Filters flyout opens beside the flyout, never over its editor.
  Every value is a **bound typed parameter** ([golden rule 3](../../development/coding-standards.md#3-bind-every-value-bound-every-result)).
 

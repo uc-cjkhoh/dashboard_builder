@@ -185,18 +185,32 @@ test("the ECharts position of a choice: auto leaves the chart's own", () => {
 });
 
 import { labelOverlapError, labelOverlapOf, cleanLabelOverlap, withLabelOverlap } from "../../src/DashboardBuilder/Features/Dashboard/label-marks-model.js";
-test("Allow labels to overlap: on unless stored off; only off is stored", () => {
-  assert.equal(labelOverlapOf({}), true);
+test("Allow labels to overlap: off unless stored on; only on is stored (D178)", () => {
+  assert.equal(labelOverlapOf({}), false);
   assert.equal(labelOverlapOf({ labelOverlap: false }), false);
+  assert.equal(labelOverlapOf({ labelOverlap: true }), true);
   assert.ok(labelOverlapError("no"));
-  assert.deepEqual(cleanLabelOverlap(true), { ok: true, value: null });
-  assert.deepEqual(cleanLabelOverlap(false), { ok: true, value: false });
+  assert.deepEqual(cleanLabelOverlap(true), { ok: true, value: true });
+  assert.deepEqual(cleanLabelOverlap(false), { ok: true, value: null });
   assert.equal(cleanLabelOverlap(0).ok, false);
 });
-test("withLabelOverlap hides overlapping labels only on series that show one, and only when off", () => {
+test("withLabelOverlap hides overlapping labels only on series that show one, and only when overlap is not allowed", () => {
   const option = { series: [{ type: "bar", label: { show: true } }, { type: "line", label: { show: false } }, { type: "bar", data: [{ label: { show: true } }] }] };
-  assert.equal(withLabelOverlap(option, {}), option);
-  const out = withLabelOverlap(option, { labelOverlap: false });
+  assert.equal(withLabelOverlap(option, { labelOverlap: true }), option);
+  const out = withLabelOverlap(option, {});
   assert.deepEqual(out.series.map((s) => s.labelLayout?.hideOverlap === true), [true, false, true]);
   assert.equal(option.series[0].labelLayout, undefined);
+});
+test("withLabelOverlap keeps a label layout function's own result beside hideOverlap", () => {
+  const out = withLabelOverlap({ series: [{ type: "bar", label: { show: true }, labelLayout: () => ({ rotate: 90 }) }] }, {});
+  assert.deepEqual(out.series[0].labelLayout({}), { rotate: 90, hideOverlap: true });
+});
+import { uprightBarLabel } from "../../src/DashboardBuilder/Features/Dashboard/label-marks-model.js";
+test("uprightBarLabel stands a label wider than its bar upright over it, and leaves one that fits", () => {
+  const lay = uprightBarLabel([1200, -300, { value: 5 }]);
+  const bar = { x: 100, y: 50, width: 16, height: 200 };
+  assert.deepEqual(lay({ dataIndex: 0, rect: bar, labelRect: { width: 40, height: 14 } }), { x: 108, y: 50 - 4 - 20, rotate: 90, align: "center", verticalAlign: "middle" }); // above a rising bar
+  assert.equal(lay({ dataIndex: 1, rect: bar, labelRect: { width: 40, height: 14 } }).y, 50 + 200 + 4 + 20); // below a falling one
+  assert.deepEqual(lay({ dataIndex: 2, rect: bar, labelRect: { width: 14, height: 14 } }), {}); // fits
+  assert.equal(lay({ dataIndex: 0, rect: bar, labelRect: { width: 14, height: 40 } }).y, 50 - 4 - 20); // already turned: the same answer (ECharts lays a label out again)
 });

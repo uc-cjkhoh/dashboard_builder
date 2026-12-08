@@ -181,7 +181,7 @@ Nothing here reaches the server; dashboards add no endpoint
   | `shapeBins` | optional whole number 2–6 (Shape flyout → Shape bins, while Shape holds a measure; absent = 5); an invalid saved value is reset to 5 and reported, never clamped |
   | `labelMarks` | optional `minmax` \| `selected` \| `highlighted` \| `recent` \| `ends` (Label flyout → Marks to Label tiles; absent = All, every mark labelled); an unknown saved value is reset to All and reported |
   | `labelPosition` | optional `above` \| `below` \| `left` \| `right` (Label flyout → Label Appearance → Position on a line, area or point chart; absent = Automatic); an unknown saved value is reset to Automatic and reported |
-  | `labelOverlap` | optional `false` only (Label flyout → Allow labels to overlap other marks; absent = on, every label draws); a non-boolean saved value is reset to on and reported |
+  | `labelOverlap` | optional `true` only (Label flyout → Allow labels to overlap other marks; absent = off, overlapping labels are hidden, D178; an older file's `false` is dropped); a non-boolean saved value is reset to off and reported |
   | `labelText` | optional text of at most 120 characters (Label flyout → Text: a template of text and `<Field>` placeholders, `<Value>` the mark's automatic text; absent = Automatic); blank or `<Value>` alone is not stored, a too-long or non-text saved value is reset to Automatic and reported |
   | `labelFont` | optional `{ family?, size?, bold? }`: `family` `serif` \| `mono` \| `ms-arial` \| `ms-calibri` \| `ms-cambria` \| `ms-candara` \| `ms-consolas` \| `ms-constantia` \| `ms-corbel` \| `ms-courier-new` \| `ms-georgia` \| `ms-segoe-ui` \| `ms-tahoma` \| `ms-times-new-roman` \| `ms-trebuchet-ms` \| `ms-verdana` (absent = the worksheet's font), `size` a whole number of px from 8 to 72 (absent = the chart's own), `bold` `true` only; an all-default font is not stored, a bad saved value is reset to the default and reported |
   | `labelAlign` | optional `left` \| `center` \| `right` (Label flyout → Alignment; absent = Automatic); an unknown saved value is reset to Automatic and reported |
@@ -228,7 +228,7 @@ Nothing here reaches the server; dashboards add no endpoint
 | `marks.path` | pill \| null | orders line/area vertices |
 | `marks.angle` | pill \| null | radial magnitude (pie already maps its measure to angle) |
 | `pages` | `{ db, table, column, category, index, speed?, members? }` | the current member `members[index]` filters the view; `speed` is `slow` \| `fast` (absent = Medium, 1.5 s per step; Pages flyout → Speed); an unknown saved speed is reset to Medium and reported |
-| `selection` | `{ db, table, column, value, label, action }` | a clicked mark; `action` null \| `"keep"` \| `"exclude"` |
+| `selection` | `{ db, table, column, value, label, action, marks: [{ db, table, column, name, value, text, action }], at }` | a clicked mark: the primary's own fields, then every key of the mark with its own `action` (null \| `"keep"` \| `"exclude"`, D180); `at` the click `{ x, y }`; never saved |
 | `drill` | `{ levels:[pill], depth, path:[{column, value, label}] }` | ≥2 levels from one table; `path.length === depth`; depth clamped to the levels |
 
 How each reaches the query: [worksheet-marks.md](../concepts/worksheet/worksheet-marks.md#marks). Every

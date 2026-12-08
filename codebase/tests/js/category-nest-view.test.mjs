@@ -87,3 +87,32 @@ test("titleGap: below the labels and the rows, whatever height the labels take",
   assert.equal(titleGap(200, 300, 2), 100 + 2 * NEST_ROW + 8); // upright labels: a 100px zone
   assert.equal(titleGap(200, 190, 1), NEST_ROW + 8);        // never negative
 });
+
+test("field names: one right-aligned label per row in the gutter, the innermost beside the axis labels (D179)", () => {
+  const plan = nestPlan(tuples, 40, { names: ["Region", "Quarter"] });
+  const n = byKind(nestElements(plan, { ...geo, top: 20 }, C), "n");
+  assert.deepEqual(n.map((e) => e.style.text), ["Region", "Quarter"]);
+  assert.ok(n.every((e) => e.x === geo.x - 8 && e.style.textAlign === "right"));
+  assert.equal(n[0].y, 220 + NEST_ROW / 2); // the one outer row
+  assert.equal(n[1].y, (200 + 220 - NEST_GAP) / 2); // the axis labels' row
+  assert.equal(byKind(nestElements(nestPlan(tuples, 40), geo, C), "n").length, 0); // no names: none drawn
+});
+test("every second span of the outermost row is shaded behind the chart, from the plot's top through the rows", () => {
+  const b = byKind(nestElements(nestPlan(tuples, 40), { ...geo, top: 20 }, C), "b");
+  assert.equal(b.length, 1); // APAC, the second of three
+  assert.equal(b[0].shape.x, 40 + 160);
+  assert.equal(b[0].shape.width, 160);
+  assert.equal(b[0].shape.y, 20);
+  assert.equal(b[0].shape.height, 220 + NEST_ROW - 20);
+  assert.ok(b[0].z < 0 && b[0].style.fill === C.grid);
+});
+test("the automatic X title (the field names joined) goes when the rows name the fields, with its room", () => {
+  const plan = nestPlan(tuples, 40, { names: ["Region", "Quarter"] });
+  const base = { grid: { bottom: 50, left: 6 }, xAxis: { type: "category", name: "Region / Quarter", nameGap: 32 } };
+  const out = applyNestOption(base, plan);
+  assert.equal(out.xAxis.name, undefined);
+  assert.equal(out.grid.bottom, 50 + nestRoom(plan) - 28);
+  const kept = applyNestOption({ ...base, xAxis: { ...base.xAxis, name: "My title" } }, plan); // a title the sheet set stays, below the rows
+  assert.equal(kept.xAxis.name, "My title");
+  assert.equal(kept.xAxis.nameGap, 32 + nestRoom(plan));
+});

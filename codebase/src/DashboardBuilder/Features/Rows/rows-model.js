@@ -95,11 +95,15 @@ export function buildRowsRequest({ plan, selection = null, limit, castOf = () =>
   if (calcs) notes.push(`${plural(calcs, "filter", "filters")} on a calculated field across tables ${calcs === 1 ? "isn't" : "aren't"} applied to rows.`);
   if (top) notes.push("Top-N filters aren't applied to rows.");
   if (casted) notes.push(`${plural(casted, "filter", "filters")} on a field with a data type cast ${casted === 1 ? "isn't" : "aren't"} applied to rows.`);
-  if (selection) {
-    if (!here(selection)) notes.push("The selected mark is on a joined table, so it isn't applied.");
-    else if (castOf(selection)) notes.push("The selected mark is on a field with a data type cast, so it isn't applied to rows.");
-    else if (selection.value === null || selection.value === undefined) notes.push("The selected mark is NULL, which can't be matched — it isn't applied.");
-    else filters.push({ column: selection.column, op: "=", value: String(selection.value), values: null });
+  if (selection) { // every key of the selected mark (D180), the primary alone for a selection made without a list
+    const marks = Array.isArray(selection.marks) && selection.marks.length ? selection.marks : [selection];
+    const skipped = (why) => { if (!notes.includes(why)) notes.push(why); };
+    for (const m of marks) {
+      if (!here(m)) skipped("The selected mark is on a joined table, so it isn't applied.");
+      else if (castOf(m)) skipped("The selected mark is on a field with a data type cast, so it isn't applied to rows.");
+      else if (m.value === null || m.value === undefined) skipped("The selected mark is NULL, which can't be matched — it isn't applied.");
+      else filters.push({ column: m.column, op: "=", value: String(m.value), values: null });
+    }
   }
   return { request: { db, table, filters, limit: checkedLimit(limit) }, notes };
 }

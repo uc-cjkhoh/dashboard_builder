@@ -66,17 +66,18 @@ export function createTooltipEditor({ state, commit, section }) {
   const bold = flag("bold", "Bold", "B", "ws-tipedit__tog--b"), italic = flag("italic", "Italic", "I", "ws-tipedit__tog--i"), underline = flag("underline", "Underline", "U", "ws-tipedit__tog--u");
   font.classList.add("ws-tipedit__s6"); size.classList.add("ws-tipedit__s2"); // the toolbar is a grid of 11 square-button columns: each control spans whole columns (the rule is in dashboard.css)
   const styleGroup = el("div", "ws-tipedit__group"); styleGroup.setAttribute("role", "group"); styleGroup.setAttribute("aria-label", "Text style"); styleGroup.append(bold, italic, underline);
-  // Colour: a button that shows the colour in use (a dot and its name) and opens the palette: Auto, the eight palette colours, and a custom colour (the browser's picker or a #rrggbb field).
-  const colourWrap = el("div", "ws-tipedit__colourwrap ws-tipedit__s4");
-  const colour = el("button", "btn btn--ghost ws-tipedit__colourbtn"); colour.type = "button"; colour.setAttribute("aria-label", "Colour"); colour.setAttribute("aria-haspopup", "dialog"); colour.setAttribute("aria-expanded", "false");
-  const colourDot = el("span", "ws-tipedit__dot"), colourName = el("span", "ws-tipedit__colourname", "Auto colour");
-  colourDot.setAttribute("aria-hidden", "true"); colour.append(colourDot, colourName, icon("chevron", { size: 16 }));
+  // Colour: a square paint-bucket icon button, its icon underlined in the colour in use; it opens the palette: Auto, the eight palette colours, and a custom colour (the browser's picker or a #rrggbb field).
+  const colourWrap = el("div", "ws-tipedit__colourwrap ws-tipedit__s1");
+  const colour = el("button", "btn btn--ghost ws-tipedit__tog ws-tipedit__colourbtn"); colour.type = "button"; colour.setAttribute("aria-label", "Colour"); colour.setAttribute("aria-haspopup", "dialog"); colour.setAttribute("aria-expanded", "false");
+  const colourDot = el("span", "ws-tipedit__dot");
+  colourDot.setAttribute("aria-hidden", "true"); colour.append(icon("paint-bucket", { size: 16 }), colourDot);
   const palette = el("div", "menu__list menu__list--start ws-tipedit__palette"); palette.setAttribute("role", "dialog"); palette.setAttribute("aria-label", "Text colour"); palette.hidden = true;
   colourWrap.append(colour, palette);
   const paintDot = (node, c) => { node.style.backgroundColor = c && HEX_COLOUR.test(c) ? c : c ? `var(${TIP_COLOURS[c]})` : ""; }; // a palette key or a validated #rrggbb: nothing else is written
-  const paintColour = (c) => { // the control shows the colour of the highlight (none = Auto colour; a mix shows Auto), as a dot and in words: never colour alone
+  const paintColour = (c) => { // the control shows the colour of the highlight (none = Auto colour; a mix shows Auto) as a bar under the bucket, and names it in its title: never colour alone
     colour.dataset.color = c ?? ""; paintDot(colourDot, c); colourDot.dataset.auto = String(!c);
-    colourName.textContent = !c ? "Auto colour" : TIP_COLOUR_LABELS[c] ?? c;
+    const name = !c ? "Auto colour" : TIP_COLOUR_LABELS[c] ?? c;
+    colour.title = `Colour: ${name}`; // the name stays "Colour"; the colour in use is its title (the description a screen reader adds)
   };
   const aligns = ["left", "center", "right"].map((a) => { const b = toggle(`Align ${a}`, icon(`align-${a}`, { size: 16 }), () => patch({ align: a === "left" ? undefined : a })); b.dataset.align = a; return b; });
   const alignGroup = el("div", "ws-tipedit__group"); alignGroup.setAttribute("role", "group"); alignGroup.setAttribute("aria-label", "Alignment"); alignGroup.append(...aligns);
@@ -88,7 +89,7 @@ export function createTooltipEditor({ state, commit, section }) {
   insertWrap.append(insertBtn, menu);
   const clear = el("button", "btn btn--ghost ws-tipedit__tog"); clear.type = "button"; clear.title = "Clear formatting"; clear.setAttribute("aria-label", "Clear formatting of the selected text"); clear.append(icon("clear-format", { size: 16 }));
   clear.addEventListener("click", () => { current(); const keys = collapsed() ? STYLE_KEYS : STYLE_KEYS.filter((k) => k !== "align"); patch(Object.fromEntries(keys.map((k) => [k, undefined]))); }); // alignment belongs to the line, so a highlight leaves it
-  styleGroup.classList.add("ws-tipedit__s3"); alignGroup.classList.add("ws-tipedit__s3"); insertWrap.classList.add("ws-tipedit__s3");
+  styleGroup.classList.add("ws-tipedit__s3"); alignGroup.classList.add("ws-tipedit__s3"); insertWrap.classList.add("ws-tipedit__sfill");
   bar.append(font, size, styleGroup, colourWrap, alignGroup, insertWrap, clear);
 
   // --- the text editor -----------------------------------------------------------------------------------------------------------

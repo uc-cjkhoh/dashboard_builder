@@ -166,6 +166,23 @@
 .ws-select__btn:hover { background: var(--surface-2); }
 .ws-select__btn.is-active { background: var(--enc-ink); color: var(--on-ink); border-color: var(--enc-ink); }
 .ws-select .iconbtn:hover { color: var(--accent); background: transparent; }
+/* The clicked mark as a card at the click (D180): a header, one row per dimension value of the mark (field over value, then its own Keep only / Exclude), a footer of whole-mark actions. Fixed to the window (placed in dashboards.js placeSelectionCard); the page behind keeps its layout. */
+.ws-select--card { position: fixed; z-index: 30; display: grid; gap: 0; width: 320px; max-width: calc(100vw - 2 * var(--s4)); padding: 0; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--elev-8); color: var(--ink); font-size: var(--fs-body); }
+.ws-select--card :is(.ws-select__head, .ws-select__row, .ws-select__foot) { padding: var(--s2) var(--s4); }
+.ws-select__head { display: flex; align-items: center; gap: var(--s2); border-bottom: 1px solid var(--line); }
+.ws-select__head .ws-select__icon { color: var(--enc-ink); }
+.ws-select__title { flex: 1; min-width: 0; font-weight: 600; }
+.ws-select__rows { display: grid; }
+.ws-select__row { display: grid; gap: var(--s2); border-bottom: 1px solid var(--line); }
+.ws-select__what { display: grid; min-width: 0; }
+.ws-select__field { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-select__value { font-weight: 600; overflow-wrap: anywhere; }
+.ws-select__acts, .ws-select__foot { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.ws-select--card .ws-select__btn { display: inline-flex; align-items: center; gap: var(--s1); color: var(--ink); background: var(--surface); border-color: var(--line-2); }
+.ws-select--card .ws-select__btn:hover { background: var(--surface-2); }
+.ws-select--card .ws-select__btn.is-active { background: var(--enc-ink); color: var(--on-ink); border-color: var(--enc-ink); }
+.ws-select--card .ws-select__btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ws-select__foot:empty { display: none; }
 
 /* Drill hierarchy: the Drill-down lane's level pills, plus a breadcrumb bar (under the shelves)
    showing the descent with drill-up. Amber (--warn-*) reads as navigational — distinct from the blue
@@ -584,6 +601,14 @@
 .ws-pill__badge { flex: none; padding: 0 var(--s1); border-radius: var(--r); background: var(--surface-3); color: var(--ink-2);
   font-size: var(--fs-body); font-weight: 700; letter-spacing: .02em; line-height: 16px; }
 .ws-pill--shared { box-shadow: inset 0 0 0 1px var(--line-2); }
+/* A filter in the Filters flyout (D181): one pill per row, the field bold on the first line, how it filters and its values on the next (wrapping, never cut off), the source as a badge. */
+.ws-toolpanel__zone > .ws-pill--filter { flex: 1 1 100%; }
+.ws-pill--filter { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--s1) var(--s2); padding-block: var(--s2); white-space: normal; }
+.ws-pill--filter .ws-pill__text { max-width: none; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.ws-pill--filter .ws-pill__field { display: block; }
+.ws-pill--filter .ws-pill__cond { display: block; font-weight: 400; }
+.ws-pill--filter .ws-pill__badge { grid-column: 1 / -1; justify-self: start; }
+.ws-pill--filter .iconbtn { margin-top: var(--s1); }
 /* The chart card's "show" switchers (one per slot with choices), under the view bar. */
 .ws-switchers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
 .ws-switchers .ws-fmt-select { max-width: 260px; }
@@ -865,20 +890,20 @@ body.is-resizing-y { cursor: ns-resize; user-select: none; }
 .ws-toolfly .ws-tipedit .ws-tipedit__bar > .ws-tipedit__sel { width: 100%; max-width: none; } /* inside the bar a select fills its columns */
 .ws-tipedit__bar > .ws-tipedit__s2 { grid-column: span 2; }
 .ws-tipedit__bar > .ws-tipedit__s3 { grid-column: span 3; }
+.ws-tipedit__bar > .ws-tipedit__s1 { grid-column: span 1; }
 .ws-tipedit__bar > .ws-tipedit__s4 { grid-column: span 4; }
-.ws-tipedit__bar > .ws-tipedit__s6 { grid-column: span 6; } /* Font 6 + Size 2 + Text style 3 | Colour 4 + Alignment 3 + Insert 3 + Clear 1 */
+.ws-tipedit__bar > :is(.ws-tipedit__s6, .ws-tipedit__sfill) { grid-column: span 6; } /* Font 6 + Size 2 + Text style 3 | Colour 1 + Alignment 3 + Insert 6 + Clear 1 (Insert stays 6 in the narrow layout, where only Font shrinks to 5) */
 .ws-tipedit { container-type: inline-size; }
-@container (max-width: 463px) { /* a flyout narrowed by a small window (bar under 432px): 7 columns keep every square 32px or more, in three rows: Font 5 + Size 2 | Text style 3 + Colour 4 | Alignment 3 + Insert 3 + Clear 1 */
+@container (max-width: 463px) { /* a flyout narrowed by a small window (bar under 432px): 7 columns keep every square 32px or more, in three rows: Font 5 + Size 2 | Text style 3 + Colour 1 + Alignment 3 | Insert 6 + Clear 1 */
   .ws-tipedit__bar { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .ws-tipedit__bar > .ws-tipedit__s6 { grid-column: span 5; }
 }
-/* Colour: a ghost button (the outline of its neighbours' controls) with a chevron, showing a dot and the colour's name; it opens a palette on the same square grid: 4 columns of 32px with 8px between. */
+/* Colour: a square ghost icon button (a paint bucket) like its neighbours; the colour in use is a bar under the bucket, Auto has none. It opens a palette on the same square grid: 4 columns of 32px with 8px between. */
 .ws-tipedit__colourwrap { position: relative; }
-.ws-tipedit__colourbtn { display: flex; align-items: center; justify-content: flex-start; gap: var(--s2); width: 100%; padding: 0 var(--s2); font-weight: 400; text-align: left; }
-.ws-tipedit__colourbtn .icon { flex: none; margin-left: auto; color: var(--ink-3); }
-.ws-tipedit__colourname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-tipedit__dot { flex: none; width: var(--s4); height: var(--s4); border: 1px solid var(--line-2); border-radius: var(--r); }
-.ws-tipedit__dot[data-auto="true"] { display: none; } /* Auto colour says so in words: no dot, so the label has the room */
+.ws-tipedit__colourbtn { position: relative; display: grid; place-items: center; }
+.ws-tipedit .ws-tipedit__colourbtn.btn:has(> .icon:first-child) { padding-inline: 0; } /* the shared `.btn:has(> .icon:first-child)` pads 8px left and 16px right: none here, so the bucket sits in the middle of its square */
+.ws-tipedit__dot { position: absolute; left: 50%; bottom: var(--s1); width: var(--s4); height: 3px; transform: translateX(-50%); border-radius: var(--r); }
+.ws-tipedit__dot[data-auto="true"] { display: none; }
 .ws-tipedit__palette { grid-template-columns: repeat(4, var(--ctl-h)); gap: var(--s2); padding: var(--s2); min-width: 0; }
 .ws-tipedit__auto { grid-column: 1 / -1; justify-content: space-between; }
 .ws-tipedit__swatch { position: relative; display: grid; place-items: center; width: var(--ctl-h); height: var(--ctl-h); padding: 0; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface-2); color: var(--print-paper); cursor: pointer; }

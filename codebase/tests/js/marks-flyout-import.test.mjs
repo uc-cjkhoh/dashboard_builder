@@ -20,9 +20,9 @@ test("a sheet that never set them round-trips without either key and without iss
   assert.equal(r.issues.length, 0, JSON.stringify(r.issues));
 });
 
-test("labels that may not overlap round-trip; on (the default) is not stored", () => {
-  assert.equal(roundTrip({}, { ...defaultFormat(), labelOverlap: false }).worksheets[0].sheet.format.labelOverlap, false);
-  assert.equal("labelOverlap" in roundTrip({}, { ...defaultFormat(), labelOverlap: true }).worksheets[0].sheet.format, false);
+test("labels allowed to overlap round-trip; off (the default, D178, and what an older file stored) is not stored", () => {
+  assert.equal(roundTrip({}, { ...defaultFormat(), labelOverlap: true }).worksheets[0].sheet.format.labelOverlap, true);
+  assert.equal("labelOverlap" in roundTrip({}, { ...defaultFormat(), labelOverlap: false }).worksheets[0].sheet.format, false);
 });
 
 test("a non-boolean Allow labels to overlap is reset and reported, never coerced", () => {

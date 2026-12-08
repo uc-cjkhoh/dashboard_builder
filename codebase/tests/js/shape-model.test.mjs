@@ -7,7 +7,7 @@ import { LIMITS } from "../../src/DashboardBuilder/Features/Core/validate.js";
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const fmt = (v) => String(v);
 
-import { baseSymbolAt, SHAPE_PALETTES, SHAPE_PALETTE_DEFAULT, shapeOf, defaultShapeAt, symbolAt, assignPalette, setFieldShapes, isShapeKey } from "../../src/DashboardBuilder/Features/Dashboard/shape-model.js";
+import { shapeCountNote, baseSymbolAt, SHAPE_PALETTES, SHAPE_PALETTE_DEFAULT, shapeOf, defaultShapeAt, symbolAt, assignPalette, setFieldShapes, isShapeKey } from "../../src/DashboardBuilder/Features/Dashboard/shape-model.js";
 test("the symbol set is seven distinct shapes in a fixed order", () => {
   assert.deepEqual(SHAPE_KEYS, ["circle", "square", "triangle", "diamond", "roundSquare", "pin", "arrow"]);
   assert.equal(new Set(SHAPE_CHOICES.map((c) => c[1])).size, 7); // distinct names in words
@@ -146,7 +146,7 @@ test("bounds beyond ±1e12 keep every digit of the data's own minimum and maximu
 });
 
 test("palettes: Default (ten shapes, the old seven first), Outline, Arrows, Weather; every key is unique and valid", () => {
-  assert.deepEqual(SHAPE_PALETTES.map((p) => p.name), ["Default", "Outline", "Arrows", "Weather"]);
+  assert.deepEqual(SHAPE_PALETTES.map((p) => p.name), ["Default", "Outline", "Arrows", "Weather", "Ratings", "Geometry"]);
   assert.equal(SHAPE_PALETTE_DEFAULT.shapes.length, 10);
   assert.deepEqual(SHAPE_PALETTE_DEFAULT.shapes.slice(0, 7).map((c) => c[0]), SHAPE_KEYS); // saved shapes keep their keys and the first seven keep their order
   const keys = SHAPE_PALETTES.flatMap((p) => p.shapes.map((c) => c[0]));
@@ -180,4 +180,24 @@ test("setFieldShapes replaces one field's shapes, keeps the others, and refuses 
   assert.equal(setFieldShapes(start, "f1", {}).value.f1, undefined); // empty = the field's shapes are gone
   assert.equal(setFieldShapes(start, "f1", { b: "hexagon" }).ok, false);
   assert.deepEqual({ ...start.f1 }, { a: "circle" }); // the input is never changed
+});
+
+test("Ratings and Geometry palettes (D182): their shapes are drawn, distinct and take a member", () => {
+  const ratings = SHAPE_PALETTES.find((p) => p.key === "ratings"), geometry = SHAPE_PALETTES.find((p) => p.key === "geometry");
+  assert.deepEqual(ratings.shapes.map((c) => c[0]), ["star-empty", "star-half", "star-full", "thumb-up", "thumb-down", "heart"]);
+  assert.equal(geometry.shapes.length, 6);
+  for (const c of [...ratings.shapes, ...geometry.shapes]) {
+    assert.match(c[3], /^M[-\d.\sMLCz]+$/i, c[0]); // a closed path of moves, lines, curves and numbers only
+    assert.ok(!/NaN|undefined/.test(c[3]), `${c[0]} has a bad coordinate`);
+    assert.equal(c[2], `path://${c[3]}`);
+    assert.equal(shapeOf(c[0]), c);
+  }
+  assert.equal(new Set([...ratings.shapes, ...geometry.shapes].map((c) => c[3])).size, 12);
+  assert.notEqual(ratings.shapes[0][3], ratings.shapes[1][3]); // the half star is not the empty one
+});
+test("shapeCountNote: only when members outnumber the ten Default shapes", () => {
+  assert.equal(shapeCountNote(10), null);
+  assert.equal(shapeCountNote(0), null);
+  assert.match(shapeCountNote(14), /14 members share 10 shapes/);
+  assert.equal(shapeCountNote(undefined), null);
 });

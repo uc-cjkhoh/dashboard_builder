@@ -94,3 +94,11 @@ test("nestPlan: a measure function replaces the per-character estimate", () => {
   assert.equal(nestPlan(countries, 48, { measure: wide }).nest, false); // "APAC" is 48 + 4px: it does not fit one 48px slot
   assert.equal(nestPlan(countries, 48, { measure: narrow }).nest, true);
 });
+
+test("nestPlan carries the field behind each header row, merged like the levels (D179)", () => {
+  assert.deepEqual(nestPlan(quarters, SLOT, { names: ["Region", "Quarter"] }).names, ["Region", "Quarter"]);
+  assert.equal(nestPlan(quarters, SLOT).names, undefined); // no names given: none carried
+  assert.equal(nestPlan(quarters, SLOT, { names: ["Region"] }).names, undefined); // a count that does not match the levels is ignored
+  const four = quarters.map(([r, q]) => ["World", r, q, "x"]);
+  assert.deepEqual(nestPlan(four, SLOT, { names: ["A", "B", "C", "D"] }).names, ["A / B", "C", "D"]);
+});

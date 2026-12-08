@@ -220,9 +220,9 @@ try {
     await b.key('Escape', { vk: 27 });
     await waitFor(`!document.querySelector('.ctx-menu') && document.querySelector('.ws-export .menu__list').hidden`, 'menus closed');
     await b.click(pt.x, pt.y);
-    await waitFor(`document.querySelector('.ws-select') !== null`, 'selection chip');
-    const label = await ev(`document.querySelector('.ws-select__label').textContent`);
-    must(/region = EU/.test(label), `chip: ${label}`);
+    await waitFor(`document.querySelector('.ws-select--card') !== null`, 'selection chip');
+    const label = await ev(`document.querySelector('.ws-select__row').textContent`);
+    must(/region.*EU/.test(label), `chip: ${label}`);
     await ev(`[...document.querySelectorAll('.ws-select__btn')].find((x) => x.textContent === 'Exclude').click()`); // the action must not leak into the rows
     await waitFor(`document.querySelector('.ws-select__btn.is-active')?.textContent === 'Exclude'`, 'exclude active');
     await shot('rows-chip-light.png');

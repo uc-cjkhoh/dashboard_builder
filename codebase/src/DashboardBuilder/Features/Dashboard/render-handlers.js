@@ -1,6 +1,7 @@
 import { colorsByName, fieldColorKey } from "./colour-model.js";
 import { shapesByName } from "./shape-model.js";
-import { isDrillActive } from "./sheet-plan.js";
+import { isDrillActive, planDims } from "./sheet-plan.js";
+import { isCalcPill } from "../Calc/calc-pill.js";
 import { focusSeries } from "./chart.js";
 import { CLICK_TYPES } from "./result-model.js";
 import { BUTTON_TYPES, commandButtonsOn, tooltipsOn, tooltipModeOf, pinnedIndex } from "./tooltip-behaviour-model.js";
@@ -17,11 +18,27 @@ import { DATE_GROUPED_NOTE } from "./tooltip-behaviour-model.js";
 // takePin() }.
 
 /**
+ * Every dimension value behind one mark, beside the primary one the click selects on (D180): `keys` the mark's raw group-by keys in `planDims(sheet).keyOrder` order ->
+ * [{ field, raw }]. A calculated field, a NULL, a date-grouped key (its text is a label, not a value a filter could match) and a cast field have nothing to filter on and are left out.
+ */
+export function markKeys(rc, sheet, keys) {
+  if (!Array.isArray(keys)) return [];
+  return planDims(sheet).keyOrder.flatMap((field, i) => (!field || isCalcPill(field) || field.datePart || keys[i] === null || keys[i] === undefined || rc.plan?.metaOf?.(field)?.cast || selectionRefusal(field) ? [] : [{ field, raw: keys[i] }]));
+}
+
+/** Where a chart click happened, in the page's coordinates: { x, y }, or null when the event carries none (a keyboard click, a test). */
+export function clickAt(params) {
+  const e = params?.event?.event;
+  return e && Number.isFinite(e.clientX) && Number.isFinite(e.clientY) ? { x: e.clientX, y: e.clientY } : null;
+}
+
+/**
  * The ECharts click handler that turns a mark click into a selection on the primary dimension — or, on a drill
  * hierarchy, a step down. undefined when the view is not interactive or the chart type / field mapping can't
  * support click-to-filter (a date-grouped first key has no value a filter could match).
+ * `keyRows` (optional): every mark's raw group-by keys, so the editor's selection card can list all of them.
  */
-export function selectHandler(rc, sheet, dimField, type, rawByIndex) {
+export function selectHandler(rc, sheet, dimField, type, rawByIndex, keyRows = null) {
   if (!rc.select || !dimField || !CLICK_TYPES.has(type) || rc.bucketedKey === 0) return undefined;
   // A dashboard widget (select-only) sends the raw column with the selected value, so a data type cast on the field would filter
   // the cast value against the raw column: such a field can't start a cross-filter (the editor's own selection handles casts).
@@ -31,7 +48,7 @@ export function selectHandler(rc, sheet, dimField, type, rawByIndex) {
     const raw = rawByIndex[params.dataIndex];
     if (raw === undefined || raw === null) { if (!rc.interactive) rc.hooks.onUnselectable?.(); return; } // can't cleanly filter/drill a null value (nor the "Other" group)
     if (drilling) rc.hooks.onDrill?.(raw);
-    else rc.hooks.onSelect?.(dimField, raw);
+    else rc.hooks.onSelect?.(dimField, raw, { marks: markKeys(rc, sheet, keyRows?.[params.dataIndex]), at: clickAt(params) }); // the editor's card lists every key of the mark and sits at the click
   };
 }
 

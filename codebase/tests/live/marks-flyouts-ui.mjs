@@ -274,7 +274,7 @@ try {
     must(await ev(`!!document.activeElement?.closest?.('[data-fly-ctl="markerSize"]')`), 'focus after Marker size: ' + await ev(`document.activeElement?.tagName + '.' + document.activeElement?.className`));
     must(await ev(`document.querySelector('.ws-tool[data-tool="size"]').getAttribute('aria-expanded') === 'true'`), 'the flyout closed on a change');
   });
-  await check('Label: Allow labels to overlap other marks is disabled until labels are drawn; on by default; off hides overlapping labels on the drawn series', async () => {
+  await check('Label: Allow labels to overlap other marks is disabled until labels are drawn; off by default (overlapping labels hidden, D178); on lets every label draw', async () => {
     await chartType('Bar');
     await openTile('label');
     await ev(`(() => { const i = ${fly}.querySelector('[data-fly-ctl="dataLabels"] input'); if (i.checked) i.click(); return true; })()`); await settle(500);
@@ -283,14 +283,14 @@ try {
     await ev(`(() => { const i = ${fly}.querySelector('[data-fly-ctl="dataLabels"] input'); if (!i.checked) i.click(); return true; })()`); await settle(500);
     await openTile('label');
     must(await ev(`(() => { const i = ${fly}.querySelector('[data-fly-ctl="labelOverlap"] input'); return !!i && !i.disabled; })()`), 'Allow labels to overlap should be enabled once labels are drawn');
-    const hide = () => ev(`(() => { const o = window.echarts.getInstanceByDom(document.querySelector('.ws-chart-canvas')).getOption(); return o.series.filter((s) => s.label?.show).every((s) => s.labelLayout?.hideOverlap === true) && o.series.some((s) => s.label?.show); })()`);
-    must(!(await hide()), 'overlap hidden by default');
+    const hide = () => ev(`(() => { const o = window.echarts.getInstanceByDom(document.querySelector('.ws-chart-canvas')).getOption(); return o.series.filter((s) => s.label?.show).every((s) => (typeof s.labelLayout === 'function' ? s.labelLayout({ dataIndex: 0, rect: { width: 99 }, labelRect: { width: 1, height: 1 } }) : s.labelLayout)?.hideOverlap === true) && o.series.some((s) => s.label?.show); })()`);
+    must(await hide(), 'overlapping labels are hidden by default');
     await openTile('label');
     await ev(`(() => { const i = ${fly}.querySelector('[data-fly-ctl="labelOverlap"] input'); i.click(); return true; })()`); await settle(500);
-    must(await hide(), 'labels not hidden once overlap is off');
+    must(!(await hide()), 'labels still hidden once overlap is allowed');
     must(await ev(`!!document.activeElement?.closest?.('[data-fly-ctl="labelOverlap"]')`), 'focus did not return to the control');
     await ev(`(() => { const i = ${fly}.querySelector('[data-fly-ctl="labelOverlap"] input'); i.click(); return true; })()`); await settle(500);
-    must(!(await hide()), 'back on: labels draw as before');
+    must(await hide(), 'back off: overlapping labels hidden again');
   });
   await check('Label card (Tableau layout): Show mark labels, then Label Appearance (Text, Font, Alignment), Marks to Label tiles and Options, each headed; the controls reach the chart', async () => {
     await chartType('Bar');

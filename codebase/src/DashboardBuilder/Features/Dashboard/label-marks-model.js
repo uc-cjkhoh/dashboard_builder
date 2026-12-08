@@ -112,18 +112,34 @@ export function mostRecentRaw(raws) {
 }
 
 
-// Allow labels to overlap other marks (Label flyout) — `format.labelOverlap`. Absent or true = every label draws, the way labels have always drawn (so older
-// files are untouched); false = a label that would sit on another is hidden, like Tableau's default. Stored only when false.
+// Allow labels to overlap other marks (Label flyout) — `format.labelOverlap`. Absent or false = a label that would sit on another is hidden, like Tableau's default
+// (D178); true = every label draws, however they pile up. Stored only when true. (Before D178 the default was "draw every label" and only `false` was stored: an
+// older file's `false` now equals the default and is dropped on import.)
 export const labelOverlapError = (v) => (typeof v === "boolean" ? null : "Allow labels to overlap must be on or off.");
-export const labelOverlapOf = (format) => format?.labelOverlap !== false;
-/** `format.labelOverlap` as a sheet stores it: -> { ok, value } (value null = nothing to store: on). */
+export const labelOverlapOf = (format) => format?.labelOverlap === true;
+/** `format.labelOverlap` as a sheet stores it: -> { ok, value } (value null = nothing to store: overlap not allowed). */
 export function cleanLabelOverlap(v) {
   const err = labelOverlapError(v);
-  return err ? { ok: false, error: err, value: null } : { ok: true, value: v ? null : false };
+  return err ? { ok: false, error: err, value: null } : { ok: true, value: v ? true : null };
 }
-/** The chart option with overlapping labels hidden (every series that shows a label gets ECharts' `labelLayout.hideOverlap`); the option itself when overlap is allowed. */
+/** The chart option with overlapping labels hidden (every series that shows a label gets ECharts' `labelLayout.hideOverlap`, kept beside a label layout function's own result); the option itself when overlap is allowed. */
 export function withLabelOverlap(option, format) {
   if (!option || labelOverlapOf(format) || !Array.isArray(option.series)) return option;
   const shows = (s) => s?.label?.show === true || s?.data?.some?.((d) => d?.label?.show === true);
-  return { ...option, series: option.series.map((s) => (shows(s) ? { ...s, labelLayout: { ...s.labelLayout, hideOverlap: true } } : s)) };
+  const hide = (l) => (typeof l === "function" ? (p) => ({ ...l(p), hideOverlap: true }) : { ...l, hideOverlap: true });
+  return { ...option, series: option.series.map((s) => (shows(s) ? { ...s, labelLayout: hide(s.labelLayout) } : s)) };
 }
+
+/**
+ * ECharts `labelLayout` for a vertical bar series (`values` its data): a label wider than its bar would run onto the taller bars and labels beside it, so it
+ * stands upright (reads bottom to top) over its own bar — above a bar that rises, below one that falls. A label that fits keeps its place (`{}`).
+ */
+export const uprightBarLabel = (values) => (p) => {
+  const { rect, labelRect } = p ?? {};
+  const len = Math.max(labelRect?.width ?? 0, labelRect?.height ?? 0); // the text's length, whichever way it lies: ECharts lays a label out again with the rect it was last turned to
+  if (!rect || !labelRect || len <= rect.width + 1) return {};
+  const v = values?.[p.dataIndex], n = Number(v && typeof v === "object" ? v.value : v);
+  const down = Number.isFinite(n) && n < 0;
+  const w = len; // ECharts turns a label about its own centre, so that centre goes half the text's length past the bar's end
+  return { x: rect.x + rect.width / 2, y: down ? rect.y + rect.height + 4 + w / 2 : rect.y - 4 - w / 2, rotate: 90, align: "center", verticalAlign: "middle" };
+};

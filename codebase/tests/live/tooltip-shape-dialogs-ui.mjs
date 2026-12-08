@@ -288,7 +288,7 @@ try {
       palettes: [...d.querySelectorAll('.shapedlg__palette option')].map((x) => x.textContent), shapes: d.querySelectorAll('.shapedlg__shape').length, foot: [...d.querySelectorAll('.dialog__foot button')].map((x) => x.textContent.trim()), assign: !!d.querySelector('.shapedlg__assign') }; })()`);
     must(r.title === 'Edit shape' && r.panes[0] === 'Select data item' && r.panes[1].startsWith('Select shape palette'), J(r));
     must(r.members.length === 8, 'eight members: ' + J(r.members));
-    must(J(r.palettes) === '["Default","Outline","Arrows","Weather"]', J(r.palettes));
+    must(J(r.palettes) === '["Default","Outline","Arrows","Weather","Ratings","Geometry"]', J(r.palettes));
     must(r.shapes === 10 && r.assign && J(r.foot) === '["Reset","Cancel","OK"]', J(r));
     await shot('shape-dialog');
   });

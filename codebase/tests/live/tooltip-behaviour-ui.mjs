@@ -177,8 +177,8 @@ try {
   const walkTo = async (from, to, steps = 14) => { for (let i = 1; i <= steps; i++) { await mv(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps); await b.sleep(25); } };
   const away = async () => { await mv(5, 5); await b.sleep(900); }; // outside the chart, past the hide delay
   const btnXY = (label) => ev(`(() => { const x = [...document.querySelectorAll('.ws-chart-canvas button')].find((e) => e.textContent === ${J(label)}); if (!x) return null; const r = x.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-  const chip = () => ev(`(() => { const c = document.querySelector('.ws-select'); return c ? { text: c.querySelector('.ws-select__label')?.textContent, active: [...c.querySelectorAll('.ws-select__btn.is-active')].map((x) => x.textContent) } : null; })()`);
-  const clearSel = async () => { await ev(`document.querySelector('.ws-select .iconbtn[aria-label="Clear selection"]')?.click()`); await settle(400); };
+  const chip = () => ev(`(() => { const c = document.querySelector('.ws-select--card'); return c ? { text: c.querySelector('.ws-select__row')?.textContent, active: [...c.querySelectorAll('.ws-select__btn.is-active')].map((x) => x.textContent) } : null; })()`);
+  const clearSel = async () => { await ev(`document.querySelector('.ws-select--card .iconbtn[aria-label="Clear selection"]')?.click()`); await settle(400); };
   const clickMark = async (k, si = 0) => { const p = await markXY(k, si); await mv(p.x, p.y); await b.click(p.x, p.y); await settle(500); await b.sleep(200); return p; };
   const enterTip = async (from) => { // from the mark onto the tooltip, as a person would
     const t = await shown(); must(t, 'a tooltip to reach'); await walkTo(from, { x: t.x + 12, y: t.y + 12 }); await b.sleep(700); // longer than the hide delay
@@ -254,7 +254,7 @@ try {
     const q0 = queries.length;
     await clickBtn('Keep only');
     const c = await chip();
-    must(c && /region = EU/.test(c.text) && J(c.active) === J(['Keep only']), 'selection with Keep only: ' + J(c));
+    must(c && /region.*EU/.test(c.text) && J(c.active) === J(['Keep only']), 'selection with Keep only: ' + J(c));
     must(!(await shown()), 'the tooltip is dismissed');
     must(queries.length > q0 && J(lastQuery()).includes('"EU"'), 'the view re-queried for EU: ' + J(lastQuery()).slice(0, 300));
     await clearSel(); await settle(500);
@@ -263,7 +263,7 @@ try {
     let p = await hoverMark(2);
     await enterTip(p); await clickBtn('Exclude');
     const c = await chip();
-    must(c && /region = US/.test(c.text) && J(c.active) === J(['Exclude']), 'Exclude: ' + J(c));
+    must(c && /region.*US/.test(c.text) && J(c.active) === J(['Exclude']), 'Exclude: ' + J(c));
     await clearSel(); await settle(500);
     p = await hoverMark(0);
     await enterTip(p);
@@ -303,7 +303,7 @@ try {
       await shot(`hover-${type.toLowerCase()}-buttons`);
       await clickBtn('Keep only');
       const c = await chip();
-      must(c && /region = EU/.test(c.text) && J(c.active) === J(['Keep only']), `${type}: ` + J(c));
+      must(c && /region.*EU/.test(c.text) && J(c.active) === J(['Keep only']), `${type}: ` + J(c));
       await clearSel(); await settle(500); await away();
     });
   }
@@ -317,7 +317,7 @@ try {
     must(t && t.buttons.length === 3, 'scatter: ' + J(t && [t.text, t.buttons]));
     await clickBtn('Exclude');
     const c = await chip();
-    must(c && /region = EU/.test(c.text) && J(c.active) === J(['Exclude']), 'scatter: ' + J(c));
+    must(c && /region.*EU/.test(c.text) && J(c.active) === J(['Exclude']), 'scatter: ' + J(c));
     await clearSel(); await settle(500); await away();
   });
 
@@ -338,7 +338,7 @@ try {
     const t2 = await shown();
     must(t2 && /ws-tip/.test(t2.cls) && J(t2.buttons) === J(['Keep only', 'Exclude', 'View data']) && /EU/.test(t2.text), 'pinned with buttons: ' + J(t2 && [t2.cls, t2.text, t2.buttons]));
     const c = await chip();
-    must(c && /region = EU/.test(c.text) && c.active.length === 0, 'the click selected the mark as before: ' + J(c));
+    must(c && /region.*EU/.test(c.text) && c.active.length === 0, 'the click selected the mark as before: ' + J(c));
     await shot('responsive-pinned');
     // it stays: the pointer goes far away, and across another mark, and a second passes
     await mv(5, 5); await b.sleep(1200);

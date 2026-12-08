@@ -9,7 +9,7 @@ Base worksheet: [worksheet.md](worksheet.md). Marks and colours: [worksheet-mark
 
 ## At a glance
 
-- **Click-to-filter** selects a mark's primary-dimension value, then offers Keep only / Exclude / View data.
+- **Click-to-filter** selects the mark, then a card at the click offers Keep only / Exclude for each of its dimension values, and View data.
 - **Drill** walks an ordered same-table hierarchy. **Pages** steps one dimension one member at a time.
 - **Date range** is a filter with an optional comparison period.
 
@@ -17,9 +17,9 @@ Base worksheet: [worksheet.md](worksheet.md). Marks and colours: [worksheet-mark
 
 Clicking a chart mark **selects** its primary-dimension value into `sheet.selection`. Code: `chart.js` forwards the ECharts click; `selectHandler` / `toggleSelection` map `dataIndex` → the raw value.
 
-A **selection chip** (`.ws-select`) offers:
+A **selection card** (`.ws-select--card`, [D180](../../decisions/decisions-filters.md#d180--the-clicked-mark-is-a-card-at-the-click-with-keep-only--exclude-for-each-of-its-dimension-values)) opens beside the click, one row per dimension value the mark holds (the primary first; `markKeys` in `render-handlers.js` reads the rest from the result row):
 
-- **Keep only** → `col = value` · **Exclude** → `col != value` · **✕** clear.
+- **Keep only** → `col = value` · **Exclude** → `col != value`, each **per key** (Exclude applies to the chosen field, not the combination) · **Keep all / Exclude all** · **View data** (rows matching every key) · **✕** or Esc inside the card clears. The model is `selection-model.js`. A selection with no click (legend, tooltip button) sits under the chart's top edge.
 - **Legend clicks** (P29):
   - Clicking a legend item **highlights** that series; the others dim (ECharts `emphasis.focus: "series"`). Clicking it again clears.
   - When the legend lists a dimension's members — a Colour split, a Shape split, or a pie / donut's slices — the click also **selects** that member. The bar then offers Keep only / Exclude exactly as a mark click does.

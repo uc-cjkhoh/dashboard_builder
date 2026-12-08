@@ -55,7 +55,8 @@ export function nestPlan(tuples, slotPx, opts = {}) {
   const spans = rows.flat();
   const fits = spans.filter((s) => textPx(s.label, opts.measure) <= s.count * slotPx).length;
   if (fits < spans.length * (opts.minFitShare ?? NEST.minFitShare)) return joined();
-  return { nest: true, inner: merged.map((t) => text(t[depth - 1])), rows };
+  const names = Array.isArray(opts.names) && opts.names.length === tuples[0].length ? mergeLevels([opts.names], opts.maxRows ?? NEST.maxRows)[0].map(text) : null; // the field behind each header row, outermost first (the same levels join the same way)
+  return { nest: true, inner: merged.map((t) => text(t[depth - 1])), rows, ...(names ? { names } : {}) };
 }
 
 /**

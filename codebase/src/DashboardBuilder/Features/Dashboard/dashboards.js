@@ -28,7 +28,8 @@ import { enter, MOTION } from "../Core/motion.js";
 import { wireResizer } from "../Core/resizer.js";
 import { wireEdgeResize, heightStore } from "../Core/edge-resize.js";
 import { PRESET_CHOICES, COMPARE_CHOICES, COMPARE_TYPES, newPeriod, resolveRange, compareRange, rangeLabel, withLatest, refreshedLatest, anchorLabel } from "./period-model.js";
-import { newFilter, caseMiss, caseMissText, conflictFor, selectionLabel } from "./filter-hints.js";
+import { newFilter, caseMiss, caseMissText, conflictFor } from "./filter-hints.js";
+import { selectionMarks, makeSelection, withMarkAction, withAllActions, sameMarks, markPhrase, selectionPhrases } from "./selection-model.js";
 import { CF_MODE_CHOICES, CF_SCALE_CHOICES, CF_OP_CHOICES, CF_TONE_CHOICES, CF_MAX_RULES, measureKey, emptyRule, newRule, nextConditional, totalsGate, totalsDrawn, totalCombinable, TOTALS_NOTE } from "./conditional-model.js";
 import { templateError, buildActionUrl, applyParamAction, MAX_LABEL, MAX_TEMPLATE } from "./action-model.js";
 import { DATE_PART_CHOICES, stepPart } from "./date-parts.js";
@@ -777,6 +778,8 @@ export function initDashboards() {
 
   function renderShelves() {
     analyticsDrop = null;
+    const heldFk = document.activeElement?.closest?.(".ws-select--card") ? document.activeElement.dataset.fk : null; // a card control that had focus gets it back after the rebuild
+    document.querySelector(".ws-select--card")?.remove(); // the card lives in the worksheet view, outside the shelves (their glass backdrop would make a fixed card relative to them)
     const dash = activeWorksheet();
     if (!dash) return;
     const s = dash.sheet;
@@ -819,8 +822,12 @@ export function initDashboards() {
     // Active-interaction chips (thin status bars for live drill / pages / click-selection state).
     if (isDrillActive(s)) children.push(drillChip(dash, s));  // breadcrumb + drill-up
     if (s.pages) children.push(pagesControl(dash, s));        // page/animate control
-    if (s.selection) children.push(selectionChip(dash, s));   // click-to-filter selection
     shelvesEl.replaceChildren(...children);
+    if (s.selection) { // click-to-filter selection card: fixed to the window, placed once it is in the page (it needs its own size)
+      const card = selectionChip(dash, s);
+      document.getElementById("worksheet-view").append(card);
+      placeSelectionCard(card, s.selection.at, heldFk);
+    }
 
     const viewbar = el("div", "ws-viewbar");
     const vbRight = el("div", "ws-viewbar__group ws-viewbar__group--right");
@@ -855,27 +862,65 @@ export function initDashboards() {
     shownFor = dash.id;
   }
 
-  // --- click-to-filter selection chip --------------------------------
-  // Shows the mark the user clicked and lets them apply it as a filter: Keep only (col = value),
-  // Exclude (col != value), or clear. Toggling an already-active action returns to a plain highlight.
+  // Put the selection card beside the click, inside the window: 12px off the cursor, flipped to the other side where it would run out of the window. No click (a legend, a tooltip
+  // button): under the top edge of the chart. Esc, pressed inside the card, clears the selection. `heldFk`: the control to focus again after a rebuild.
+  function placeSelectionCard(card, at, heldFk) {
+    const M = 8, GAP = 12, w = card.offsetWidth, h = card.offsetHeight, vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    const rect = chartEl.getBoundingClientRect();
+    const x = at ? (at.x + GAP + w + M > vw ? at.x - GAP - w : at.x + GAP) : rect.left + (rect.width - w) / 2;
+    const y = at ? (at.y + GAP + h + M > vh ? at.y - GAP - h : at.y + GAP) : rect.top + 16;
+    card.style.left = `${Math.round(Math.min(Math.max(M, x), Math.max(M, vw - w - M)))}px`;
+    card.style.top = `${Math.round(Math.min(Math.max(M, y), Math.max(M, vh - h - M)))}px`;
+    if (heldFk) card.querySelector(`[data-fk="${heldFk}"]`)?.focus({ preventScroll: true });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || !document.activeElement?.closest?.(".ws-select--card")) return; // only from inside the card: Esc elsewhere keeps closing what it closed (a tooltip pin, a menu)
+    const dash = activeWorksheet();
+    if (!dash?.sheet.selection || document.querySelector("dialog[open]")) return;
+    dash.sheet.selection = null; legendFocus = null; commit(dash, dash.sheet);
+  });
+
+  // --- click-to-filter selection card --------------------------------
+  // The mark the user clicked, as a card at the click (D180): one row per dimension value the mark holds (Region = East, Quarter = Q2), each with its own Keep only /
+  // Exclude (the words and the pressed state say which, not colour alone), then View data and the sheet's actions. Toggling an active action returns that row to a plain highlight.
+  // A selection with no click position (a legend click, a tooltip button) sits under the top edge of the chart instead. Esc (inside the card) or ✕ clears it.
   function selectionChip(dash, s) {
     const sel = s.selection;
-    const wrap = el("div", "ws-select");
-    wrap.append(iconSpan("ws-select__icon", "filter"), el("span", "ws-select__label", `Selected: ${sel.label}`));
-    const setAction = (a) => { sel.action = sel.action === a ? null : a; commit(dash, s); };
-    const btn = (label, a) => {
-      const b = makeButton(label, `ws-select__btn${sel.action === a ? " is-active" : ""}`);
-      b.setAttribute("aria-pressed", String(sel.action === a));
-      b.addEventListener("click", () => setAction(a));
+    const wrap = el("div", "ws-select ws-select--card");
+    wrap.setAttribute("role", "group"); wrap.setAttribute("aria-label", "Selected mark");
+    const reselect = (next) => { s.selection = next; commit(dash, s); };
+    const head = el("div", "ws-select__head");
+    const clear = iconButton("close", "Clear selection");
+    clear.dataset.fk = "clear";
+    clear.addEventListener("click", () => { s.selection = null; legendFocus = null; commit(dash, s); });
+    head.append(iconSpan("ws-select__icon", "filter"), el("span", "ws-select__title", "Selected mark"), clear);
+    const rows = el("div", "ws-select__rows");
+    const marks = selectionMarks(sel);
+    const btn = (label, glyph, pressed, onClick, fk) => {
+      const b = makeButton(label, `ws-select__btn${pressed ? " is-active" : ""}`);
+      b.prepend(icon(glyph, { size: 14 }));
+      b.setAttribute("aria-pressed", String(pressed)); b.dataset.fk = fk;
+      b.addEventListener("click", onClick);
       return b;
     };
-    const clear = iconButton("close", "Clear selection");
-    clear.addEventListener("click", () => { s.selection = null; legendFocus = null; commit(dash, s); });
-    wrap.append(btn("Keep only", "keep"), btn("Exclude", "exclude"));
+    marks.forEach((m, i) => {
+      const row = el("div", "ws-select__row");
+      const what = el("div", "ws-select__what");
+      what.append(el("span", "ws-select__field", m.name ?? sel.label), ...(m.name ? [el("span", "ws-select__value", m.text)] : []));
+      const acts = el("div", "ws-select__acts");
+      acts.append(btn("Keep only", "check", m.action === "keep", () => reselect(withMarkAction(sel, i, "keep")), `keep:${i}`), btn("Exclude", "close", m.action === "exclude", () => reselect(withMarkAction(sel, i, "exclude")), `exclude:${i}`));
+      row.append(what, acts);
+      rows.append(row);
+    });
+    wrap.append(head, rows);
+    const foot = el("div", "ws-select__foot");
+    if (marks.length > 1) { // one tap for the whole mark
+      foot.append(btn("Keep all", "check", marks.every((m) => m.action === "keep"), () => reselect(withAllActions(sel, "keep")), "keep-all"), btn("Exclude all", "close", marks.every((m) => m.action === "exclude"), () => reselect(withAllActions(sel, "exclude")), "exclude-all"));
+    }
     const rowsBtn = makeButton("View data", "ws-select__btn"); // the raw rows behind this mark
     rowsBtn.prepend(icon("eye", { size: 14 }));
     rowsBtn.addEventListener("click", () => viewData(dash, s, true));
-    wrap.append(rowsBtn);
+    foot.append(rowsBtn);
     // URL action: open the sheet's link for the selected value (new tab, noopener, https only).
     if (s.urlAction && !templateError(s.urlAction.template)) {
       const go = makeButton(`${s.urlAction.label} ↗`, "ws-select__btn ws-select__link");
@@ -887,7 +932,7 @@ export function initDashboards() {
         if (now.error) { toast(now.error, "danger"); return; }
         window.open(now.url, "_blank", "noopener,noreferrer");
       });
-      wrap.append(go);
+      foot.append(go);
     }
     // Parameter action: write the selected value into the sheet's parameter (checked like any edit).
     const pa = s.paramAction && parameters.find((p) => p.id === s.paramAction.param);
@@ -901,9 +946,9 @@ export function initDashboards() {
         updateParameter(r.id, { value: r.value });
         toast(`${r.name} set to ${r.value}.`, "info");
       });
-      wrap.append(set);
+      foot.append(set);
     }
-    wrap.append(clear);
+    wrap.append(foot);
     return wrap;
   }
 
@@ -1859,6 +1904,7 @@ export function initDashboards() {
     const opText = f.op === "top" ? (f.bottom ? "bottom" : "top") : OP_LABELS[f.op] ?? f.op;
     const text = `${nameOf(f)} ${opText} ${filterSummary(f)}`.trim();
     const p = pill(text, () => { list.splice(i, 1); commit(dash, s); });
+    filterWords(p, nameOf(f), opText, filterSummary(f)); // which field, how, which values: three parts, one row each (D181)
     p.classList.toggle("ws-pill--invalid", chk.state === "invalid");
     if (chk.state === "invalid") { p.prepend(icon("warning", { size: 14 })); p.title = chk.error; }
     const clash = chk.state === "invalid" ? null : conflictFor(list, i);
@@ -2099,11 +2145,24 @@ export function initDashboards() {
     return wrap;
   }
 
-  function selectionPill(dash, s) {
-    const p = pill(selectionLabel(s.selection), () => { s.selection = null; legendFocus = null; commit(dash, s); });
-    p.classList.add("ws-pill--mark");
-    p.title = "From the selected mark — Clear selection removes it";
-    return p;
+  // A filter pill's words as three parts the flyout lays out in two lines: the field (bold), then how and which values. The text is the same as before, so a pill still reads, and is found, by it.
+  function filterWords(p, field, how, values) {
+    p.classList.add("ws-pill--filter");
+    const text = p.querySelector(".ws-pill__text");
+    text.replaceChildren(el("span", "ws-pill__field", field), ...(how || values ? [" ", el("span", "ws-pill__cond", [how, values].filter(Boolean).join(" "))] : []));
+  }
+  // The selected mark's Keep only / Exclude as filters in the tile: one pill per key of the mark that has an action (D180), each taking its own action off.
+  function selectionPills(dash, s) {
+    const sel = s.selection;
+    return selectionMarks(sel).flatMap((m, i) => {
+      if (m.action !== "keep" && m.action !== "exclude") return [];
+      const p = pill(markPhrase(m), () => { s.selection = withMarkAction(sel, i, m.action); commit(dash, s); }); // the same action again = back to a plain highlight
+      filterWords(p, m.name ?? sel.label, m.action === "keep" ? "is only" : "is not", m.name ? m.text : "");
+      p.classList.add("ws-pill--mark");
+      p.prepend(el("span", "ws-pill__badge", "Selected mark"));
+      p.title = "From the selected mark — remove it to go back to a plain highlight";
+      return [p];
+    });
   }
   // A note under a text "=" value when it matches a member only by case, from the already-loaded members (no new query).
   function caseHint(f) {
@@ -2444,10 +2503,10 @@ export function initDashboards() {
       { key: "angle", icon: "angle", label: "Angle", count: m.angle ? 1 : 0,
         pills: one(m.angle, () => { m.angle = null; commit(dash, s); }), onDrop: (f) => addAngle(dash, f),
         hint: "A radial magnitude — pie already maps its measure to angle" },
-      { key: "filters", icon: "filter", label: "Filters", count: s.filters.length + sharedFilters.length + (selectionLabel(s.selection) ? 1 : 0),
+      { key: "filters", icon: "filter", label: "Filters", count: s.filters.length + sharedFilters.length + selectionPhrases(s.selection).length,
         pills: [...s.filters.map((f, i) => filterPill(dash, s, f, i, s.filters)),
           ...sharedFilters.map((f, i) => filterPill(dash, s, f, i, sharedFilters)),
-          ...(selectionLabel(s.selection) ? [selectionPill(dash, s)] : [])], // Keep only / Exclude shows here; it is not a saved filter
+          ...selectionPills(dash, s)], // the selected mark's Keep only / Exclude show here; they are not saved filters
         onDrop: (f) => addFilter(dash, f),
         hint: "Drop a field to filter the view by it — share a filter (link button) to apply it on every dashboard",
         note: sharedNote(s), editor: filtersInFly(s) ? filterCards(dash, s) : null },
@@ -2805,6 +2864,12 @@ export function initDashboards() {
       }))],
       memberShapes: () => [memberShapeEditor(dash, s)],
       dataLabels: () => [flyCtl("dataLabels", fmtCheck("Show mark labels", f.dataLabels, (v) => set({ dataLabels: v })))],
+      labelHover: () => [gated(flyCtl("labelHover", fmtCheck("Show label on hover only", labelMarksOf(f) === "highlighted", (v) => { // the same state as Marks to Label → Highlighted: only the hovered mark carries its label
+        const { value } = cleanLabelMarks(v ? "highlighted" : "all");
+        s.format = { ...f };
+        if (value) s.format.labelMarks = value; else delete s.format.labelMarks;
+        commit(dash, s);
+      })))],
       // The rest of the Label card sits disabled (never hidden) until a label is drawn: Show mark labels on, or a Label field.
       labelText: () => [gated(flyCtl("labelText", labelTextControl(dash, s, f, storeLabel)))],
       labelFont: () => [gated(flyCtl("labelFont", labelFontControl(f, (patch) => { // family, size and bold, each stored only off its default
@@ -2826,10 +2891,10 @@ export function initDashboards() {
         if (value) s.format.labelPosition = value; else delete s.format.labelPosition;
         commit(dash, s);
       })))],
-      labelOverlap: () => [gated(flyCtl("labelOverlap", fmtCheck("Allow labels to overlap other marks", labelOverlapOf(f), (v) => { // off hides a label that would sit on another
+      labelOverlap: () => [gated(flyCtl("labelOverlap", fmtCheck("Allow labels to overlap other marks", labelOverlapOf(f), (v) => { // off (the default, D178) hides a label that would sit on another
         const { value } = cleanLabelOverlap(v);
         s.format = { ...f };
-        if (value === false) s.format.labelOverlap = false; else delete s.format.labelOverlap;
+        if (value === true) s.format.labelOverlap = true; else delete s.format.labelOverlap;
         commit(dash, s);
       })))],
       pageSpeed: () => { // how fast Play steps; Play itself stays on the worksheet's page control
@@ -3140,30 +3205,29 @@ export function initDashboards() {
 
   // Toggle the click selection: a fresh click selects (action reset to a plain highlight); clicking the
   // already-selected value clears it. Keep-only / Exclude are chosen from the selection chip.
-  function toggleSelection(dimField, rawValue) {
+  function toggleSelection(dimField, rawValue, info = null) {
     const dash = activeWorksheet();
     if (!dash) return;
     const refused = refusal(dimField, "selection");
     if (refused) { toast(refused, "info"); return; }
     const s = dash.sheet;
     const cur = s.selection;
-    const same = cur && cur.table === dimField.table && cur.column === dimField.column && String(cur.value) === String(rawValue);
-    if (same) {
+    const next = markSelection(dimField, rawValue, s, null, info);
+    if (cur && sameMarks(cur, next)) { // the same mark again clears it (the same value on another row of a two-key mark is another mark)
       s.selection = null;
     } else {
-      s.selection = markSelection(dimField, rawValue, s);
+      s.selection = next;
       tooltipPin = { db: dimField.db, table: dimField.table, column: dimField.column, value: rawValue, at: Date.now() }; // Responsive tooltips: the redraw this commit causes pins this mark's tooltip
     }
     commit(dash, s);
   }
 
   // The selection a click (or a tooltip command) makes on one mark: the same shape the selection chip reads.
-  function markSelection(dimField, rawValue, s, action = null) {
+  function markSelection(dimField, rawValue, s, action = null, info = null) {
     const fmtCat = makeCategoryFormatter(s.format ?? defaultFormat());
-    return {
-      db: dimField.db, table: dimField.table, column: dimField.column, value: rawValue,
-      label: `${dimField.table}.${dimField.column} = ${labelOf(metaOf(dimField), rawValue, fmtCat)}`, action,
-    };
+    const textOf = (f, raw) => labelOf(metaOf(f), raw, fmtCat);
+    const others = (info?.marks ?? []).map((m) => ({ db: m.field.db, table: m.field.table, column: m.field.column, name: nameOf(m.field), value: m.raw, text: textOf(m.field, m.raw) }));
+    return makeSelection({ db: dimField.db, table: dimField.table, column: dimField.column, value: rawValue }, nameOf(dimField), textOf(dimField, rawValue), others, info?.at ?? null, action); // the card lists every key of the mark, at the click (D180)
   }
 
   // The tooltip's command buttons (Format → Command buttons) run the selection chip's own actions on the hovered mark: Keep only / Exclude select it with that

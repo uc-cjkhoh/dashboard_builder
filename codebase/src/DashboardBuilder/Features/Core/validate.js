@@ -3,7 +3,7 @@
 // the host messages identical on both sides.
 export const LIMITS = Object.freeze({
   host: 253, user: 64, password: 256, tabName: 60, axisTitle: 80, filterValue: 1000,
-  // The user's OWN filters. The server allows 16 per query (these + drill path + page + selection).
+  // The user's OWN filters. The server allows 16 per query (these + drill path + page + selection; a selection holds up to 6 keys, SELECTION_KEYS_MAX, and never rides with a drill path).
   filters: 8,
   sharedFilters: 4, // filters shared by every dashboard (server MaxFilters 20 = 8 + 4 + drill 5 + page + selection + date range)
   fieldChoices: 8,   // alternative fields one shelf slot can switch between

@@ -21,13 +21,13 @@ import { applySelectionDim } from "./selection-dim.js";
 import { applyTooltipBehaviour } from "./tooltip-behaviour-model.js";
 import { wireTooltipCommands } from "./tooltip-commands.js";
 import { shapeSymbol, symbolAt, baseSymbolAt } from "./shape-model.js";
-import { labelMask, labelPositionSymbol, withLabelOverlap } from "./label-marks-model.js";
+import { labelMask, labelPositionSymbol, withLabelOverlap, uprightBarLabel } from "./label-marks-model.js";
 import { sizeT, slotShare, withElementSize } from "./element-size-model.js";
 import { applyMarkOpacity, markOpacityOf, withAlpha, OPACITY_TYPES, ANALYTICS_ID } from "./mark-opacity-model.js";
 import { dateFitMode } from "./date-labels.js";
 import { histogramLabel } from "./chart-polish.js";
 import { axisLabelPlan, shortDateLabels } from "./date-axis.js";
-import { applyNestOption, drawNestRows } from "./category-nest-view.js"; // two or more category dimensions: outer values in their own header rows
+import { applyNestOption, drawNestRows, AUTO_TITLE_ROOM } from "./category-nest-view.js"; // two or more category dimensions: outer values in their own header rows
 
 // Charting adapter. Renders worksheet results through the self-hosted ECharts library
 // (wwwroot/js/vendor/echarts.min.js, loaded as a global before the module graph — no CDN).
@@ -152,19 +152,20 @@ export function renderChart(container, spec) {
   let option, nestTk = null;
   drawing = st; // builders that size marks later (heatmap circles) capture this container's state
   try {
-    option = buildOption(spec.type === "multiples" ? { ...spec, width: paneWidth(), height: paneHeight() } : spec);
+    option = buildOption(spec.type === "multiples" ? { ...spec, width: paneWidth(), height: paneHeight() } : { ...spec, paneH: paneHeight() });
     option = applyTooltipBehaviour(option, spec); // Format → Show tooltips / command buttons (nothing set = the option as built)
     option = applySelectionDim(option, spec.type, spec.selectedIndices); // the dashboard's source widget fades the unselected marks
     if (OPACITY_TYPES.has(spec.type)) option = applyMarkOpacity(option, markOpacityOf(spec.format)); // only the types whose Format offers the control (a stale setting on a Gauge is not applied) // Format → Opacity multiplies every mark's own opacity (after the dim, so a faded mark stays fainter than a kept one)
     if (spec.type !== "multiples") showEveryCategory(option, fit.rotate, fit, paneHeight()); // panels keep their own sparse labels
     if (!fit.zoom) setDateAxisLabels(option, spec, paneWidth(), paneHeight());
     if (fit.nest) { option = applyNestOption(option, fit.nest); nestTk = tokens(); } // the outer rows get a strip under the axis labels
-    if (ladderable(spec)) option = withLadderLabels(option, ladderLabel(spec, fit, measure, paneHeight())); // level on one line, or turned upright (90°)
+    if (ladderable(spec)) option = withLadderLabels(option, ladderLabel(spec, fit, measure, paneHeight()), Boolean(fit.nest)); // level on one line, or turned upright (90°)
     st.splitN = valueTicks(spec, option, paneHeight(), tickStrip(spec, fit, measure, paneHeight()));
     if (st.splitN < 5) option = withValueTicks(option, st.splitN); // a short chart asks for fewer value ticks
     if (fit.zoom) addZoom(option, fit);
     if (onCanvas) tuneForSize(option, spec);
   } finally { drawing = null; }
+  { const x0 = [].concat(option.xAxis ?? [])[0]; st.titleGrow = x0?.type === "category" && x0.name && !fit.nest ? Math.max(0, (x0.nameGap ?? X_TITLE_GAP) - X_TITLE_GAP) : 0; } // what the X title was moved down by for upright labels
   st.lastOption = option;
   instance.setOption({ ...option, ...motionOption(st.animateNext && !onCanvas) });
   if (fit.nest) drawNestRows(instance, fit.nest, nestTk, option.grid.bottom);
@@ -198,6 +199,13 @@ export function renderChart(container, spec) {
       fit = next; capNow = capNext;
       if (ladder) host.style.setProperty("--chart-min-w", `${fit.minWidth}px`); // the pane's minimum follows
       instance.setOption({ xAxis: [].concat(option.xAxis).map((_, i) => ({ axisLabel: i === 0 && ladder ? ladderLabel(spec, fit, measure, paneHeight()) : { rotate: fit.rotate, ...(fit.rotate ? { width: rotatedLabelCap(paneHeight()) } : {}) } })) });
+      const x0 = [].concat(option.xAxis)[0]; // the X title follows the labels' height: below upright ones, back in place when they lie down
+      if (x0?.type === "category" && x0.name && !fit.nest) {
+        const px = fit.rotate ? (ladder ? ladderLabel(spec, fit, measure, paneHeight()).width : Math.min(rotatedLabelCap(paneHeight()), longestLabelPx(x0))) : 0;
+        const grow = titleGrow(px), bottom = (option.grid?.bottom ?? 0) + grow - (st.titleGrow ?? 0);
+        instance.setOption({ xAxis: [{ nameGap: X_TITLE_GAP + grow }], grid: { bottom } });
+        option.grid = { ...option.grid, bottom }; st.titleGrow = grow;
+      }
     }
     const ticks = valueTicks(spec, option, paneHeight(), tickStrip(spec, fit, measure, paneHeight()));
     if (ticks !== st.splitN) { // the pane's height changed how many value ticks fit
@@ -277,9 +285,16 @@ function withValueTicks(option, n) {
   const fix = (axis) => (axis && axis.type === "value" ? { ...axis, splitNumber: n } : axis);
   return { ...option, yAxis: Array.isArray(option.yAxis) ? option.yAxis.map(fix) : fix(option.yAxis) };
 }
-function withLadderLabels(option, label) {
-  const fix = (axis) => (axis && axis.type === "category" ? { ...axis, axisLabel: { ...axis.axisLabel, ...label } } : axis);
-  return { ...option, xAxis: Array.isArray(option.xAxis) ? option.xAxis.map((a, i) => (i === 0 ? fix(a) : a)) : fix(option.xAxis) };
+function withLadderLabels(option, label, nested = false) {
+  // An X title is placed from the axis line, not from the labels: upright labels are as tall as their text, so the title goes below them (and the grid grows to hold it). A nested
+  // axis places its own title from the rows (drawNestRows).
+  const gap = !nested && label.rotate === 90 ? X_TITLE_GAP + titleGrow(label.width) : 0;
+  const fix = (axis) => (axis && axis.type === "category"
+    ? { ...axis, axisLabel: { ...axis.axisLabel, ...label }, ...(gap && axis.name && gap > (axis.nameGap ?? 0) ? { nameGap: gap } : {}) }
+    : axis);
+  const x0 = Array.isArray(option.xAxis) ? option.xAxis[0] : option.xAxis;
+  const grow = gap && x0?.type === "category" && x0.name && gap > (x0.nameGap ?? 0) ? gap - (x0.nameGap ?? 0) : 0;
+  return { ...option, ...(grow ? { grid: { ...option.grid, bottom: (option.grid?.bottom ?? 0) + grow } } : {}), xAxis: Array.isArray(option.xAxis) ? option.xAxis.map((a, i) => (i === 0 ? fix(a) : a)) : fix(option.xAxis) };
 }
 
 // Category axes label every category (no skipping); long labels truncate (the tooltip has the full
@@ -292,7 +307,11 @@ function showEveryCategory(option, rotate, fit = {}, height = 0) {
     // An upright bottom label is capped by the pane's height (a short widget would otherwise clip it); the ellipsis marks the cut.
     const wide = bottom ? (rotate ? rotatedLabelCap(height) : FIT.labelMax) : FIT.sideMax;
     if (!bottom && fit.fittedY) return { ...axis, axisLabel: { ...axis.axisLabel, hideOverlap: true, width: bottom ? FIT.labelMax : FIT.sideMax, overflow: "truncate" } };
-    return { ...axis, axisLabel: { ...axis.axisLabel, interval: 0, hideOverlap: false,
+    // Upright labels are as tall as their text, up to the cap: an X title is placed from the axis line, so it goes below them (and the grid grows to hold it).
+    const grow = bottom && rotate && axis.name && !fit.nest ? titleGrow(Math.min(wide, longestLabelPx(axis))) : 0;
+    const gap = grow && X_TITLE_GAP + grow > (axis.nameGap ?? 0) ? X_TITLE_GAP + grow : 0;
+    if (gap && option.grid) option.grid = { ...option.grid, bottom: (option.grid.bottom ?? 0) + gap - (axis.nameGap ?? 0) };
+    return { ...axis, ...(gap ? { nameGap: gap } : {}), axisLabel: { ...axis.axisLabel, interval: 0, hideOverlap: false,
       width: wide, overflow: "truncate", ...(bottom ? { rotate } : {}) } };
   };
   const each = (axes, bottom) => (Array.isArray(axes) ? axes.map((a) => fix(a, bottom)) : fix(axes, bottom));
@@ -485,6 +504,12 @@ export function disposeChart(container) {
   st.lastOption = null; st.onCanvas = false;
 }
 
+const X_TITLE_GAP = 32; // the bottom axis title's distance from the axis line (buildCartesian withName): clears one line of labels
+// How far further down the X title goes under upright labels of `px` length (they are as tall as their text), and how long the longest category name is, in px.
+const titleGrow = (px) => (px > 0 ? Math.max(0, px + 24 - X_TITLE_GAP) : 0);
+const longestLabelPx = (axis) => Math.max(0, ...(axis?.data ?? []).map((l) => String(l ?? "—").length)) * FIT.axisCharPx;
+const AUTO_TITLE_MIN_H = 240; // a chart shorter than this draws no automatic axis titles
+
 // Dispatch by chart-type family: circular (pie/donut), scatter (two value axes), or the
 // shared cartesian builder (bar/stacked/line/area/combo).
 export function buildOption(spec) {
@@ -531,7 +556,7 @@ function legendFor(format, c, names, defaultOn) {
 // (the default). `orientation` is decided by the caller from the shelves; combo stays vertical (its
 // dual value axis is on y). Axis *titles* name the physical axes (xTitle = bottom, yTitle = left)
 // regardless of orientation, so the Format controls stay literal.
-export function buildCartesian({ type, categories, series, colorByCategory, format = {}, orientation = "vertical", pointLabels, seriesLabels, tooltipExtra, tooltipText, tooltipFields, tooltipStyle, tooltipFormats, otherIndex = -1, analytics = null, colorValues, colorName, sizes, sizeName, sizeMembers, sizeOrder, sizeGrid, sizeMembersGrid, labelMarks, selectedMarks, labelText, labelFields, labelMeasure, detailStack }) {
+export function buildCartesian({ type, categories, categoryNames, valueName, paneH, series, colorByCategory, format = {}, orientation = "vertical", pointLabels, seriesLabels, tooltipExtra, tooltipText, tooltipFields, tooltipStyle, tooltipFormats, otherIndex = -1, analytics = null, colorValues, colorName, sizes, sizeName, sizeMembers, sizeOrder, sizeGrid, sizeMembersGrid, labelMarks, selectedMarks, labelText, labelFields, labelMeasure, detailStack }) {
   const c = tokens();
   const labels = (categories ?? []).map((l) => l ?? "—");
   // Comparison series (compare: true) ride beside their measure: they don't make a chart "multi"
@@ -570,8 +595,12 @@ export function buildCartesian({ type, categories, series, colorByCategory, form
     const v = sizeGrid ? sizeGrid[si]?.[di] : sizes?.[di];
     return v == null ? null : fmtVal(v);
   };
-  const xTitle = format.xTitle || null;
-  const yTitle = format.yTitle || null;
+  // Axis titles (D179): the one the sheet set, else the fields behind the axes: the category field(s) along the category axis, the measure(s) along the value axis
+  // (a nested category axis names its fields in its own rows instead — applyNestOption). A short chart (a dashboard tile) keeps its room for the marks.
+  const autoTitles = (paneH ?? Infinity) >= AUTO_TITLE_MIN_H;
+  const catAuto = autoTitles && categoryNames?.length ? categoryNames.join(" / ") : null, valAuto = autoTitles && !dual ? valueName || null : null // a dual axis names each side by its own measure;
+  const xTitle = format.xTitle || (horizontal ? valAuto : catAuto) || null;
+  const yTitle = format.yTitle || (horizontal ? catAuto : valAuto) || null;
 
   // Label: when a Label field is mapped, marks show its per-row value; otherwise the toggle
   // shows the measure value. `pointLabels` is indexed by category (dataIndex).
@@ -599,7 +628,7 @@ export function buildCartesian({ type, categories, series, colorByCategory, form
   // Attach a name to an axis with placement suited to its physical position (bottom vs left).
   const nameStyle = { color: c.label, fontFamily: c.font, fontSize: 14, fontWeight: 600 };
   const withName = (axis, name, isBottom) => (name
-    ? { ...axis, name, nameLocation: isBottom ? "middle" : "end", nameGap: isBottom ? 28 : 12,
+    ? { ...axis, name, nameLocation: isBottom ? "middle" : "end", nameGap: isBottom ? X_TITLE_GAP : 12,
         nameTextStyle: { ...nameStyle, align: isBottom ? "center" : "left" } }
     : axis);
 
@@ -629,7 +658,7 @@ export function buildCartesian({ type, categories, series, colorByCategory, form
   } else if (horizontal) {
     // Horizontal: value on x (bottom), category on y (left); inverse so the first category is on top.
     xAxis = withName(valueAxisBase(), xTitle, true);
-    yAxis = { ...withName(categoryAxis, yTitle, false), inverse: true };
+    yAxis = { ...withName(categoryAxis, yTitle, false), ...(yTitle ? { nameLocation: "start" } : {}), inverse: true }; // the category axis runs top-down, so its title sits at its top (`start`), not at the bottom
   } else {
     xAxis = withName(categoryAxis, xTitle, true);
     yAxis = withName(valueAxisBase(), yTitle, false);
@@ -644,7 +673,7 @@ export function buildCartesian({ type, categories, series, colorByCategory, form
       left: 6 + (showLegend && pos === "left" ? 96 : 0),
       right: 18 + (showLegend && pos === "right" ? 96 : 0) + (dual ? 36 : 0),
       top: 18 + (showLegend && pos === "top" ? 18 : 0) + (yTitle || dual ? 18 : 0) + (sizeNote ? 24 : 0),
-      bottom: 6 + (showLegend && pos === "bottom" ? 22 : 0) + (xTitle ? 24 : 0) + (byValue ? byValue.room : 0),
+      bottom: 6 + (showLegend && pos === "bottom" ? 22 : 0) + (xTitle ? AUTO_TITLE_ROOM : 0) + (byValue ? byValue.room : 0),
       containLabel: true,
     },
     tooltip: {
@@ -754,6 +783,7 @@ export function buildCartesian({ type, categories, series, colorByCategory, form
       barMaxWidth: 40,
       itemStyle: { color, borderRadius: barRadius, ...barEdge, ...cueStyle },
       label: dataLabel(i),
+      ...(!horizontal && !stacked && (pointLabels || seriesLabels || format.dataLabels) ? { labelLayout: uprightBarLabel(s.data) } : {}), // a label wider than its bar stands upright over it, so it never runs onto the taller bars beside it
       emphasis: { focus: focusOf, itemStyle: colorByDim ? { opacity: 0.85 } : { color, opacity: 0.85 }, ...hoverLabel },
     };
   });

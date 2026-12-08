@@ -26,7 +26,7 @@ Shape stays on the **scatter family** (Scatter, Square, Circle: [D100](../../dec
 Shape flyout → **Edit shapes…** (shown while a Shape **dimension** is on a scatter-family chart; disabled until the chart has drawn members) opens the **Edit Shape** dialog (`Dashboard/shape-dialog.js`, [D172](../../decisions/decisions-marks.md#d172--shape-opens-an-edit-shape-dialog-with-palettes-the-default-palette-has-ten-shapes)), laid out like Tableau's:
 
 - **Select data item (left):** the Shape field's members, each with the symbol it wears now (the chosen one, else the default at its position, the same rule the chart uses). Up / Down move the selection.
-- **Select shape palette (right):** a palette dropdown at the upper right over that palette's shapes (named by title and `aria-label`, drawn as filled glyphs in the ink colour). **Default** has ten shapes (circle, square, triangle, diamond, rounded square, pin, arrow, plus, cross, star), **Outline** seven hollow ones, **Arrows** eight directions, **Weather** six (sun, cloud, moon, snowflake, lightning, raindrop).
+- **Select shape palette (right):** a palette dropdown at the upper right over that palette's shapes (named by title and `aria-label`, drawn as filled glyphs in the ink colour). **Default** has ten shapes (circle, square, triangle, diamond, rounded square, pin, arrow, plus, cross, star), **Outline** seven hollow ones, **Arrows** eight directions, **Weather** six (sun, cloud, moon, snowflake, lightning, raindrop), **Ratings** six (empty, half and full star, thumbs up, thumbs down, heart) and **Geometry** six (pentagon, hexagon, octagon, triangle down, kite, bow tie) ([D182](../../decisions/decisions-chart-polish.md#d182--ratings-and-geometry-shape-palettes-a-note-when-members-outnumber-the-shapes)). A Shape field with more members than the ten Default shapes says some repeat.
 - **Pick a shape:** it is staged for the selected member and the selection moves to the next member, so a run of members is shaped by clicking shapes alone. **Assign palette** stages the palette's shapes for every member in list order, repeating from the first when the members outnumber the shapes. **Reset** hands every member back to its default symbol (also removes shapes of members no longer in the view).
 - **Draft until OK:** nothing is drawn while the dialog is open; **OK** commits once (a limit or bad key keeps the dialog open with the reason), **Cancel**, ✕ and Esc discard.
 
@@ -62,7 +62,13 @@ Options            ☑ Allow labels to overlap other marks
 
 ## Allow labels to overlap other marks
 
-Label flyout → Options → a checkbox, offered where the chart draws labels and disabled until a label is drawn, **on by default** (every label draws, as always). Off hides a label that would sit on another: every series that shows a label gets ECharts' `labelLayout.hideOverlap` (`withLabelOverlap` in `buildOption`, so it covers each chart family). Stored as `format.labelOverlap`, only when off. Tableau hides overlapping labels by default; here the default is unchanged so saved workbooks draw as before ([D158](../../decisions/decisions-marks.md#d158--tableaus-marks-card-controls-the-flyouts-lacked-a-size-meter-allow-labels-to-overlap-pages-speed)).
+Label flyout → Options → a checkbox, offered where the chart draws labels and disabled until a label is drawn, **off by default** ([D178](../../decisions/decisions-chart-polish.md#d178--labels-that-would-overlap-are-hidden-by-default-a-label-wider-than-its-bar-stands-upright)): a label that would sit on another is hidden, as in Tableau. Every series that shows a label gets ECharts' `labelLayout.hideOverlap` (`withLabelOverlap` in `buildOption`, so it covers each chart family). On lets every label draw. Stored as `format.labelOverlap`, only when **on**; an older file's stored `false` is the default now and is dropped on import.
+
+**Upright labels:** on a vertical, non-stacked bar chart a label wider than its bar stands upright (reads bottom to top) over its own bar, below a bar that falls, so it never runs onto the taller bars beside it (`uprightBarLabel`).
+
+## Show label on hover only
+
+Label flyout → first section → **Show label on hover only**, under Show mark labels ([D183](../../decisions/decisions-chart-polish.md#d183--show-label-on-hover-only)). The same state as Marks to Label → **Highlighted**: only the hovered mark carries its label. Checking it sets `format.labelMarks = "highlighted"`, unchecking it All.
 
 ## Label marks
 

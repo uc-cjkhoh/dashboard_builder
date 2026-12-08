@@ -1,6 +1,7 @@
 // Pure hints around filters (no DOM): the default operator, "did you mean" for a case-only miss, filters that
 // exclude each other, the empty-result message and the Keep only / Exclude label for the Filters tile.
 // Unit-tested in tests/js/filter-hints.test.mjs.
+import { selectionActive, selectionPhrases } from "./selection-model.js";
 import { checkFilter } from "./filter-rules.js";
 import { resolveRange } from "./period-model.js";
 
@@ -77,11 +78,12 @@ export function conflictFor(filters, index) {
 /** The text for an empty result: filters, a date range, pages, a drill or a kept selection removed the rows, or the fields hold none. */
 export function emptyMessage(sheet, { shared = 0 } = {}) {
   const limited = shared > 0 || (sheet.filters ?? []).some((f) => checkFilter(f).state === "ok") || (sheet.period && resolveRange(sheet.period)) || sheet.pages
-    || (sheet.drill?.levels?.length ?? 0) > 0 || Boolean(sheet.selection?.action);
+    || (sheet.drill?.levels?.length ?? 0) > 0 || selectionActive(sheet.selection);
   return limited ? "No rows match the filters." : "No data for these fields.";
 }
 
-/** "Keep only Malaysia" / "Exclude Malaysia" for an active selection (a plain highlight is not a filter: null). */
+/** "Keep only Region = East" / "Exclude Quarter = Q2" for an active selection (a plain highlight is not a filter: null). */
 export function selectionLabel(sel) {
-  return sel?.action === "keep" ? `Keep only ${sel.label}` : sel?.action === "exclude" ? `Exclude ${sel.label}` : null;
+  const p = selectionPhrases(sel); // one per mark on an action (D180): the Filters tile lists them all
+  return p.length ? p.join("; ") : null;
 }

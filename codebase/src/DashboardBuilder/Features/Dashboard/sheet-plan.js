@@ -1,4 +1,5 @@
 import { roleOf, COLOR_SPLIT_TYPES } from "./show-me-rules.js";
+import { selectionFilterList } from "./selection-model.js";
 import { sizeChannel } from "./mark-channel-model.js";
 import { colourDimensions, MULTI_COLOUR_TYPES } from "./colour-fields-model.js";
 import { checkFilter, serverFilter } from "./filter-rules.js";
@@ -278,9 +279,7 @@ export function buildPlan(sheet, periodRange, ctx, { crossFilter = null } = {}) 
   const sel = sheet.selection;
   const crossApplies = Boolean(crossFilter) && involved.includes(keyOf(crossFilter.db, crossFilter.table));
   const selFilters = crossApplies ? [selectionFilter(crossFilter, "=")]
-    : (sel && sel.action && sel.value != null && involved.includes(keyOf(sel.db, sel.table)))
-      ? [selectionFilter(sel, sel.action === "keep" ? "=" : "!=")]
-      : [];
+    : selectionFilterList(sel, involved, keyOf); // one bound filter per mark of the selection that is on Keep only / Exclude (D180)
   // Shared filters: applied when their table is already in the query (never forcing a join).
   const shared = ctx.sharedFilters.map(pv).filter((f) => checkFilter(f).state === "ok" && involved.includes(keyOf(f.db, f.table))).map(toFilter).filter(Boolean);
   // Pages: the current member as a bound `=` filter, only when its table is already in the query.

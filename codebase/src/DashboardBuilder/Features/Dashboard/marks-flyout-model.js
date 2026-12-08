@@ -35,7 +35,7 @@ export function flyoutSections(tool, i) {
       add("Shape", [...(linesTakeStyle(i.chartType) ? ["markerShape"] : []), ...(i.shapeBins ? ["shapeBins"] : []), ...(i.memberShapes ? ["memberShapes"] : [])]);
       break;
     case "label": // Tableau's label card: Show mark labels, then Label Appearance (Text, Font, Alignment, Position), Marks to Label and Options — each headed (`heading`)
-      add("Label", i.isChart ? ["dataLabels"] : []);
+      add("Label", i.isChart ? ["dataLabels", ...(i.labelMarks ? ["labelHover"] : [])] : []); // Show label on hover only sets Marks to Label to Highlighted (and back to All)
       add("Label Appearance", [...(i.labelChart ? ["labelText", "labelFont", "labelAlign"] : []), ...(i.labelPosition ? ["labelPosition"] : [])], true);
       add("Marks to Label", i.labelMarks ? ["labelMarks"] : [], true);
       add("Options", i.labelChart ? ["labelOverlap"] : [], true);

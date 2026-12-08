@@ -44,3 +44,15 @@ Decided 2026-11-10 (beginner-test fix). Amends the base-table rule of View data 
 - **Rule:** `firstMeasureTable` (`Rows/rows-model.js`) takes the first measure of `planMeasures` that is a plain column (a calculated pill names no single table and is skipped); with none, the plan's first table as before. Still one table, never a join: filters or a mark on any other table are named in the amber note.
 - **Dialog title:** "Rows of shop.orders behind this view" (or behind the selected mark).
 - **Rejected:** joining the dimension's table in; asking the user which table.
+
+### D180 — The clicked mark is a card at the click, with Keep only / Exclude for each of its dimension values
+Decided 2026-12-07. **Supersedes** the one-line selection bar under the shelves.
+- **Card:** a click on a mark in the editor opens a card (`ws-select--card`) beside the cursor (12px off it, flipped where it would leave the window), fixed to the window and mounted in the worksheet view, not the shelves (their glass backdrop would make a fixed child relative to them). A selection with no click (a legend click, a tooltip button) sits under the chart's top edge. ✕ or Esc, pressed inside the card, clears it; the click position is never saved (the selection is transient).
+- **One row per key:** a mark with Region and Quarter on its axis lists both, each as field over value with its own **Keep only** and **Exclude** (pressed state and words, not colour alone); **Keep all / Exclude all** and **View data** sit under them. **Exclude applies to the chosen field** (not to the combination: that needs an OR the filter wire has no word for, so it stays a possible server change).
+- **Model** (`selection-model.js`, pure): `selection.marks = [{ db, table, column, name, value, text, action }]`, the primary first; `db / table / column / value` stay the primary's own for the dashboard's cross-filter. `selectionFilterList` turns each mark on an action into a bound `=` or `!=` filter on a table the query already reads. View data (`buildRowsRequest`) applies every key. A click carries the mark's other keys from the result row (`markKeys`: calculated, NULL, date-grouped and cast keys are left out).
+- **Same mark again** clears it only when every key matches (`sameMarks`). A dashboard widget's cross-filter is unchanged.
+- **Tests:** `tests/js/selection-model.test.mjs`, `filter-hints.test.mjs`, `rows-model.test.mjs`; browser: `tests/live/editor-ui.mjs`, `rows-ui.mjs`, `tooltip-behaviour-ui.mjs`.
+
+### D181 — The Filters flyout names the field, how it filters and its values
+Decided 2026-12-07. Each filter pill in the flyout is one full-width row: the **field** in bold, then the operator in words and its values on the next line (wrapping, never cut off with an ellipsis), the same text as before. A filter from the selected mark carries a **Selected mark** badge, one pill per key with an action, each removing only its own action; a shared filter keeps its **All dashboards** badge. The tile's count includes each of them. Code: `filterWords`, `selectionPills` in `dashboards.js`; CSS `ws-pill--filter`.
+

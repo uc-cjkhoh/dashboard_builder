@@ -237,8 +237,8 @@ try {
   await check('bar + Size: a click on a variable-width bar selects its member; the selection dims the others', async () => {
     const pos = await ev(`(() => { const d = ${inst}.getModel().getSeriesByIndex(0).getData(); const r = d.getItemGraphicEl(3).getBoundingRect(); const box = document.querySelector('.ws-chart-canvas').getBoundingClientRect(); return [box.left + r.x + r.width / 2, box.top + r.y + r.height / 2]; })()`);
     await b.click(pos[0], pos[1]); await settle(700);
-    const sel = await ev(`document.querySelector('.ws-select__label')?.textContent ?? ''`);
-    must(/Selected: .*(LATAM|region)/.test(sel), 'selection pill: ' + sel);
+    const sel = await ev(`document.querySelector('.ws-select--card .ws-select__row')?.textContent ?? ''`);
+    must(/(LATAM|region)/.test(sel), 'selection pill: ' + sel);
   });
 
   // ---- a bar chart with two measures, a horizontal one ----------------------------------------------------------------

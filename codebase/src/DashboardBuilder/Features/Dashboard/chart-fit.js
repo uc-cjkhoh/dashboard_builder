@@ -61,7 +61,7 @@ export function chartFit(spec, width = 0, height = 0, fittedX = false, measure =
       out.minWidth = labels.length * slot + FIT.gutter;
       const room = fittedX && width > 0 ? width : Math.max(width, out.minWidth);
       const per = (room - FIT.gutter) / Math.max(labels.length, 1);
-      const plan = nestable(spec) ? nestPlan(spec.categoryTuples, per, { measure }) : null; // two or more category dimensions: outer values in their own rows
+      const plan = nestable(spec) ? nestPlan(spec.categoryTuples, per, { measure, names: spec.categoryNames }) : null; // two or more category dimensions: outer values in their own rows
       if (plan?.nest) out.nest = plan;
       const texts = plan?.nest ? plan.inner : labels;
       if (ladderable(spec)) Object.assign(out, ladderOf(texts, per, measure));

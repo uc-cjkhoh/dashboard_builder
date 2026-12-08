@@ -713,9 +713,9 @@ function cleanFormat(f0, where, issues) {
     if (markOpacityError(f.markOpacity) === null) out.markOpacity = f.markOpacity;
     else issues.push(`${w}: opacity "${f.markOpacity}" — reset to 100 %.`);
   }
-  if (f.labelOverlap !== undefined && f.labelOverlap !== null) { // Label flyout → Allow labels to overlap: absent or on (the default) stays off defaultFormat; only off is kept
-    if (labelOverlapError(f.labelOverlap) === null) { if (f.labelOverlap === false) out.labelOverlap = false; }
-    else issues.push(`${w}: allow labels to overlap "${f.labelOverlap}" — reset to on.`);
+  if (f.labelOverlap !== undefined && f.labelOverlap !== null) { // Label flyout → Allow labels to overlap: absent or off (the default, D178) stays off defaultFormat; only on is kept (a file from before D178 stored only off: that is now the default)
+    if (labelOverlapError(f.labelOverlap) === null) { if (f.labelOverlap === true) out.labelOverlap = true; }
+    else issues.push(`${w}: allow labels to overlap "${f.labelOverlap}" — reset to off.`);
   }
   if (f.shapeBins !== undefined && f.shapeBins !== null) { // Format → Shape bins: absent (older files, the default 5) stays off defaultFormat; a bad value is reset (never clamped)
     if (shapeBinsError(f.shapeBins) === null) out.shapeBins = f.shapeBins;

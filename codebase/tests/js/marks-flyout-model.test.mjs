@@ -34,7 +34,7 @@ test("a pie gives Shape and Path no section at all", () => {
 test("Label: Show mark labels only on a chart; Label Appearance, Marks to Label and Options by chart type, each under a heading", () => {
   assert.deepEqual(keys("label", { chartType: "table", isChart: false }), []);
   assert.deepEqual(keys("label", { labelChart: true, labelMarks: true, labelPosition: true, labelsDrawn: true }),
-    ["Label:dataLabels", "Label Appearance:labelText+labelFont+labelAlign+labelPosition", "Marks to Label:labelMarks", "Options:labelOverlap"]);
+    ["Label:dataLabels+labelHover", "Label Appearance:labelText+labelFont+labelAlign+labelPosition", "Marks to Label:labelMarks", "Options:labelOverlap"]);
   assert.deepEqual(keys("label", {}), ["Label:dataLabels"]); // a chart that draws no label (a histogram, a box plot): the checkbox alone, as before
   assert.deepEqual(keys("label", { labelChart: true }), ["Label:dataLabels", "Label Appearance:labelText+labelFont+labelAlign", "Options:labelOverlap"]); // offered, though nothing is drawn yet: the flyout disables them
 });
