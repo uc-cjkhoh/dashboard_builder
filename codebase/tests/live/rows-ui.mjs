@@ -197,11 +197,14 @@ try {
     await dragChip('region', `__t.zone('rows')`);
     await dragChip('amount', `__t.zone('columns')`);
     await ev(`(() => { __t.drag(__t.chip('region'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('[data-ctx^="filter:"]')`, 'filter pill');
-    await ev(`document.querySelector('[data-ctx^="filter:"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 200 }))`);
+    await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'filter card');
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__menu').click()`); // the card's ⋯ menu holds the operators; its dialog the members (D195)
+    await waitFor(`!!document.querySelector('.ctx-menu')`, 'card menu');
     await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].find((o) => o.textContent.trim() === 'not in').click()`);
-    await waitFor(`document.querySelector('select.ws-pill__in') !== null && document.querySelector('select.ws-pill__in').options.length === 3`, 'members');
-    await ev(`(() => { const s = document.querySelector('select.ws-pill__in'); s.options[0].selected = true; s.options[2].selected = true; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').click()`);
+    await waitFor(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all)').length === 3`, 'members');
+    await ev(`(() => { const r = document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all) input'); r[0].click(); r[2].click(); return true; })()`);
+    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn').click()`);
     await waitFor(`document.querySelector('#ws-chart canvas, #ws-chart svg') !== null`, 'chart');
     rowReqs.length = 0;
     await menuItem('View data');

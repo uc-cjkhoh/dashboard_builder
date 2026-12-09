@@ -209,14 +209,19 @@ try {
     must(await ev(`document.querySelector('.ctx-menu [aria-checked=true]').textContent.trim() === 'Month'`), 'Month not ticked');
     await ev(`document.querySelector('.ctx-menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   });
-  await check('a filter pill: operator, sharing and value editor in the popup', async () => {
+  await check('a filter card (D195): its ⋯ menu holds the operators and sharing, its dialog the values; nothing is inline', async () => {
     await dragChip('region', `document.querySelector('.ws-tool[aria-label^="Filters"]')`);
-    await waitFor(`!!document.querySelector('[data-ctx="filter:0"]')`, 'filter pill');
-    must(await ev(`!document.querySelector('.ws-pill__filter')`), 'inline filter controls');
-    await ctx('[data-ctx="filter:0"]');
-    must(await ev(`!!document.querySelector('.ctx-menu .ws-pill__filter') && document.querySelectorAll('.ctx-menu [role=menuitemradio]').length >= 4`), 'ops + value editor');
+    await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'filter card');
+    must(await ev(`!document.querySelector('.ws-pill__filter, #ws-toolfly .ws-pill--filter')`), 'inline filter controls');
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__menu').click()`);
+    await waitFor(`!!document.querySelector('.ctx-menu')`, 'card menu');
+    must(await ev(`document.querySelectorAll('.ctx-menu [role=menuitemradio]').length >= 4`), 'the operators');
     must((await ctxItems()).includes('Apply on every dashboard'), 'share toggle');
     await ev(`document.querySelector('.ctx-menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').click()`);
+    await waitFor(`!!document.querySelector('dialog.fdialog[open] .ws-fcard__search')`, 'the values dialog');
+    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn').click()`);
+    await waitFor(`!document.querySelector('dialog.fdialog[open]')`, 'dialog closed');
   });
   await check('a field row offers its options on right-click', async () => {
     await ctx('#ws-fields .ws-field--dimension');

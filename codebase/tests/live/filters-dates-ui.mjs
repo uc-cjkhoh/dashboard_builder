@@ -173,69 +173,72 @@ try {
     await ev(`document.querySelector('.ws-shelf--period button[aria-label="Remove field"], .ws-toolfly .ws-pill button[aria-label="Remove field"]')?.click()`);
   });
 
+  // Once a filter exists the Filters flyout is its cards alone (D194): the ⋯ menu on a card holds the operator, sharing and Remove.
+  const DLG = 'dialog.fdialog[open]';
+  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
+  const openCard = async (n) => { await closeDlg(); await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__main')[${n}].click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter dialog'); };
+  const cardMenu = (n) => ev(`document.querySelectorAll('#ws-toolfly .ws-fcard')[${n}].querySelector('.ws-fcard__menu').click()`);
+  const closeMenu = () => ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  const cards = () => ev(`document.querySelectorAll('#ws-toolfly .ws-fcard').length`);
   await check('a filter on a text field starts as an "in" list, not "="', async () => {
     await ev(`(() => { __t.drag(__t.chip('status'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('[data-ctx^="filter:"]')`, 'filter pill');
-    must(/orders\.status in/.test(await ev(`document.querySelector('[data-ctx^="filter:"] .ws-pill__text').textContent`)), 'pill reads "in"');
-    await ctx('[data-ctx^="filter:"]');
-    must(await ev(`document.querySelector('.ctx-menu [role=menuitemradio][aria-checked=true]').textContent.trim()`) === 'in', 'in is checked');
-    await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard')`, 'filter card');
+    must(await ev(`document.querySelector('#ws-toolfly .ws-toolpanel__slot') === null`), 'no slot once a filter exists (D194)');
+    must(/^orders\.status$/.test(await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').textContent.trim()`)), 'the card is the field name alone (D195)');
+    await cardMenu(0);
+    must((await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio][aria-checked=true]')].map((o) => o.textContent.trim())`)).includes('in'), 'in is checked');
+    await closeMenu();
   });
 
-  await check('the pill menu opens beside the Filters flyout, not over its editor; Top N box shows all four digits', async () => {
+  await check('the card menu changes the operator; the Top N box shows all four digits; Remove filter takes the card away', async () => {
     await ev(`(() => { __t.drag(__t.chip('region'), ${filterTool}); return true; })()`); // second filter, on region
-    await waitFor(`document.querySelectorAll('[data-ctx^="filter:"]').length === 2`, 'two filters');
-    const fly = await ev(`(() => { const r = document.querySelector('.ws-toolfly').getBoundingClientRect(); return [r.left, r.right]; })()`);
-    await ctx('[data-ctx="filter:1"]', fly[0] + 40, 260);
-    const menu = await ev(`(() => { const r = document.querySelector('.ctx-menu').getBoundingClientRect(); return [r.left, r.right]; })()`);
-    must(menu[0] >= fly[1], `menu ${J(menu)} overlaps flyout ${J(fly)}`);
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 2`, 'two cards');
+    await cardMenu(1);
     await pickOp('top');
-    await waitFor(`!!document.querySelector('.ctx-menu .ws-pill__topn')`, 'top control');
-    const w = await ev(`document.querySelector('.ctx-menu .ws-pill__topn').getBoundingClientRect().width`);
-    const wf = await ev(`document.querySelector('.ws-fcard .ws-pill__topn').getBoundingClientRect().width`);
+    await openCard(1);
+    await waitFor(`!!document.querySelector('${DLG} .ws-pill__topn')`, 'top control (in the dialog)');
+    const wf = await ev(`document.querySelector('${DLG} .ws-pill__topn').getBoundingClientRect().width`);
     must(wf >= 60, `flyout Top N box ${wf}px wide`);
-    must(w >= 60, `Top N box ${w}px wide`);
     await shot('flyout-menu-light.png');
-    await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await ev(`document.querySelector('[data-ctx="filter:1"] button[aria-label="Remove field"]').click()`);
-    await waitFor(`document.querySelectorAll('[data-ctx^="filter:"]').length === 1`, 'region filter removed');
+    await closeDlg();
+    await cardMenu(1);
+    await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitem]')].find((o) => o.textContent.trim() === 'Remove filter').click()`);
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 1`, 'region filter removed');
   });
 
-  await check('a typed "=" that matches a member only by case says so', async () => {
-    await ctx('[data-ctx="filter:0"]');
-    await pickOp('=');
-    await waitFor(`!!document.querySelector('.ctx-menu input[aria-label^="Value for"]')`, 'value box');
-    await ev(`(() => { const i = document.querySelector('.ctx-menu input[aria-label^="Value for"]'); i.value = 'shipped'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+  // A text "=" / "in" is a member checklist on the card (D190), so a typed value is the contains / starts-with / ends-with kind.
+  await check('the card menu switches a text filter to "contains": the card shows a value box and the typed value reaches the query', async () => {
+    await cardMenu(0);
+    await pickOp('contains');
+    await openCard(0);
+    await waitFor(`!!document.querySelector('${DLG} input[aria-label^="Value for"]')`, 'value box (in the dialog)');
+    await ev(`(() => { const i = document.querySelector('${DLG} input[aria-label^="Value for"]'); i.value = 'ship'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     await settle(300);
-    await ctx('[data-ctx="filter:0"]');
-    await waitFor(`/did you mean 'Shipped'/.test(document.querySelector('.ctx-menu')?.textContent ?? '')`, 'did-you-mean note');
-    must(/No member 'shipped'/.test(await ev(`document.querySelector('.ctx-menu').textContent`)), 'note names the typed value');
-    await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    must(/contains/.test(await ev(`document.querySelector('${DLG} .ws-fcard__op').textContent`)), 'the dialog says "contains" (the operator moved there, D195)');
+    must(!/contains/.test(await ev(`document.querySelector('#ws-toolfly .ws-fcard').textContent`)), 'the card still says "contains"');
+    await closeDlg();
+    must(/contains/.test(J(lastQuery()?.filters ?? [])) && /ship/.test(J(lastQuery()?.filters ?? [])), J(lastQuery()?.filters));
   });
 
   await check('filters that removed every row say "No rows match the filters."', async () => {
     await waitFor(`/No rows match the filters\./.test(document.getElementById('ws-chart').textContent)`, 'filtered empty message');
   });
 
-  await check('two filters that exclude each other are flagged on the pills and in the notice', async () => {
+  await check('two filters that exclude each other are flagged on both cards, in words, and in the notice', async () => {
     await ev(`(() => { __t.drag(__t.chip('status'), ${filterTool}); return true; })()`);
-    await waitFor(`document.querySelectorAll('[data-ctx^="filter:"]').length === 2`, 'second status filter');
-    await ev(`(() => { const p = document.querySelector('[data-ctx="filter:1"]'); return true; })()`);
-    await ctx('[data-ctx="filter:1"]');
-    await waitFor(`!!document.querySelector('.ctx-menu select.ws-pill__in')`, 'in list');
-    await waitFor(`document.querySelector('.ctx-menu select.ws-pill__in').options.length === 3`, 'members');
-    await ev(`(() => { const s = document.querySelector('.ctx-menu select.ws-pill__in'); s.options[0].selected = true; s.options[1].selected = true; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    await ev(`(() => { const i = document.querySelector('.ctx-menu input'); return true; })()`);
-    // filter 0 is "= shipped"; set it to "= Shipped"
-    await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await ctx('[data-ctx="filter:0"]');
-    await waitFor(`!!document.querySelector('.ctx-menu input[aria-label^="Value for"]')`, 'value box 0');
-    await ev(`(() => { const i = document.querySelector('.ctx-menu input[aria-label^="Value for"]'); i.value = 'Shipped'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    await settle(300);
-    await settle(300);
-    await waitFor(`document.querySelector('[data-ctx="filter:1"]')?.title.includes('exclude each other')`, 'pill warning');
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 2`, 'second status card');
+    await cardMenu(0);
+    await pickOp('in'); // back to a member list
+    const tick = async (n, name) => { await openCard(n); await waitFor(`document.querySelectorAll('${DLG} input[type=checkbox]').length >= 3`, 'members'); await ev(`(() => { const l = [...document.querySelectorAll('${DLG} label')].find((x) => x.textContent.trim() === ${J(name)}); l.querySelector('input').click(); return true; })()`); await settle(300); await closeDlg(); };
+    await tick(0, 'Shipped');
+    await tick(1, 'Cancelled');
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__warn').length === 2 && /exclude each other/.test(document.querySelector('#ws-toolfly .ws-fcard__warn').textContent)`, 'card warning');
     await waitFor(`/exclude each other/.test(document.querySelector('#worksheet-view').textContent)`, 'notice under the chart');
     await shot('conflict-light.png');
+    const { designProbe, formatProbe } = await import('./design-probe.mjs'); // the conflict card: warning icon + words, danger ink, dashed danger edge, in every scheme
+    const r = await designProbe(ev, '#ws-toolfly .ws-toolpanel', { sleep: b.sleep, settle: 1000 });
+    console.log('conflict cards probe: ' + (r.findings.length ? '\n' + formatProbe(r) : 'no findings'));
+    must(r.findings.length === 0, 'design probe findings on the conflict cards');
   });
 
   await check('a filter on a calendar day field keeps working after the changes (no page exceptions so far)', async () => {

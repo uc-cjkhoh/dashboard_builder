@@ -136,7 +136,8 @@
 .ws-pill__filter { display: inline-flex; gap: 4px; align-items: center; }
 /* Filter controls: a compact multi-select for `in`, two bounds for `between`. */
 .ws-pill__in { font-size: var(--fs-body); min-width: 96px; max-width: 150px; padding: 0; }
-.ws-pill__range { display: inline-flex; gap: 4px; align-items: center; }
+.ws-pill__range { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.ws-pill__range > .field-error { flex: 1 1 100%; margin-top: 0; } /* a refused bound's reason sits under the two boxes (not beside them, 2px off their centre) */
 .ws-pill__range .ws-pill__val { width: 72px; }
 .ws-pill__range-sep { color: var(--ink-3); }
 .ws-pill__ctl { display: inline-flex; gap: 4px; align-items: center; }
@@ -264,16 +265,25 @@
 .ws-toolfly .ws-toolpanel > .ws-shelf__note { padding: var(--s2) var(--s4); background: var(--surface-2); }
 .ws-toolfly .ws-toolpanel__head { position: sticky; top: 0; z-index: 1; padding: var(--s1) var(--s4); background: var(--surface-2); }
 .ws-toolpanel__slot { display: grid; gap: var(--s2); }
+.ws-toolfly .ws-toolpanel.is-over { background: var(--accent-soft); } /* the Filters flyout has no slot once it holds a filter: the panel is the drop target */
 .ws-toolfly .ws-fmt-field { display: grid; gap: var(--s1); } /* label over its control: the flyout is too narrow for them side by side */
 .ws-toolfly select, .ws-toolfly .ws-period input[type="date"] { width: 100%; max-width: none; }
 .ws-toolfly .ws-period__row { display: grid; grid-template-columns: 1fr; gap: var(--s2); }
 /* The slot is the pills (a dashed drop zone, absent when there are none) over the Drop Field Here row. The row is a dashed-edge, full-width, non-interactive target: fields arrive by drag and drop from the field pane only (D156), there is no list to open. */
-.ws-toolfly .ws-fcards { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--s4); }
-/* A filter card in the flyout is the panel's own content, not a card inside a card: no frame, a hairline between cards. One that is not applied keeps its dashed edge. */
-.ws-toolfly .ws-fcard { max-width: none; width: 100%; }
-.ws-toolfly .ws-fcard:not(.is-invalid) { padding: 0; border: 0; background: transparent; }
-.ws-toolfly .ws-fcard:not(.is-invalid) .ws-fcard__head > .iconbtn:last-child { margin-right: calc(-1 * var(--s2)); } /* the ⋯ glyph flush with the panel edge, as the panel head's ✕ is */
-.ws-toolfly .ws-fcard:not(.is-invalid) + .ws-fcard:not(.is-invalid) { padding-top: var(--s4); border-top: 1px solid var(--line); border-radius: 0; }
+/* The cards share ONE grid, two columns: [name] [controls]. Each card is a subgrid on them (D195) and a filled tile (--surface-2, --r, no border): the name starts on the first line, the ⋯ ends on the second.
+   The grid's own block padding is 8px, not the section's 16px, so the tiles sit close to the title band and the panel's foot; 4px between tiles. */
+.ws-toolfly .ws-toolpanel > .ws-fcards { padding-block: var(--s2); }
+.ws-toolfly .ws-fcards { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0; row-gap: var(--s1); align-items: start; }
+.ws-toolfly .ws-fcard { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; row-gap: 0; width: auto; min-width: 0; max-width: none; margin: 0; padding: 0; border: 0; border-radius: var(--r); background: var(--surface-2); transition: background var(--dur-fast); }
+.ws-toolfly .ws-fcard:hover { background: var(--surface-3); }
+.ws-toolfly .ws-fcard > * { min-width: 0; }
+.ws-toolfly .ws-fcard__main { grid-column: 1; display: flex; align-items: center; gap: var(--s1); min-height: var(--s6); padding: 0 var(--s2); border: 0; border-radius: var(--r); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.ws-toolfly .ws-fcard__main:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ws-toolfly .ws-fcard__tools { grid-column: 2; justify-self: end; padding-right: var(--s1); }
+.ws-fcard__tools .iconbtn { min-width: var(--s6); min-height: var(--s6); } /* the ⋯ menu is a 24px target */
+.ws-toolfly .ws-fcard__tools .iconbtn:hover { background: var(--surface); } /* the tile is already --surface-3 under the pointer: the ⋯ lifts to --surface so its own hover still shows */
+.ws-toolfly .ws-fcard__warn { grid-column: 1 / -1; padding: 0 var(--s2) var(--s1); }
+.ws-toolfly .ws-fcard.is-invalid { outline: 1px dashed var(--danger-line); outline-offset: -1px; } /* not applied: a dashed edge over the tile, the icon beside the name and the reason in the tooltip */
 /* Every Marks flyout's controls (colour-flyout-model.js, marks-flyout-model.js): the sections split by a hairline, no visible group labels (each carries an aria-label). */
 .ws-toolfly .ws-fmt-check { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--s6); } /* a 24 px hit target */
 .ws-flyedit { display: grid; }
@@ -662,14 +672,18 @@
 .ws-fcards { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: flex-start; }
 .ws-fcard { display: grid; gap: 4px; min-width: 150px; max-width: 280px; padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
 .ws-fcard.is-invalid { border-style: dashed; border-color: var(--danger-line); }
-.ws-fcard__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s1); }
-.ws-fcard__lead { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: var(--s1); min-width: 0; } /* a narrow card wraps its operator and badge under the name, never squeezes the name away; the menu keeps the far end */
+.ws-fcard__tools { display: flex; flex: none; align-items: center; }
 .ws-fcard__name { flex: 0 1 auto; min-width: 64px; max-width: 100%; font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-fcard__body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); font-size: var(--fs-body); }
+.ws-fcard__body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); font-size: var(--fs-body); text-wrap: pretty; }
 .ws-fcard__op { color: var(--ink-3); }
+.ws-fcard__warn { display: flex; align-items: flex-start; gap: var(--s1); font-size: var(--fs-body); color: var(--danger-ink); } /* the conflict between two filters, in words with the icon (never colour alone) */
 .ws-fcard__list { display: grid; gap: 4px; max-height: 96px; overflow: auto; font-size: var(--fs-body); }
 .ws-toolfly .ws-fcard__list { max-height: 240px; } /* the flyout is the place to read the whole list: tall enough to see many members, scrolling inside past that */
-.ws-fcard__head .iconbtn { min-width: var(--s6); min-height: var(--s6); } /* the fold chevron and the ⋯ menu are 24px targets */
+/* The filter's dialog (D195): a recessed title band, the values (or the operator and value box) scrolling inside, one Done. */
+.fdialog__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s1) var(--s4); background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.fdialog__body { display: grid; gap: var(--s2); padding: var(--s4); max-height: min(60vh, 480px); overflow: auto; }
+.fdialog__body > .ws-note { margin: 0; } /* the body's own 8px gap spaces the note (the note's margin made it 12) */
+.fdialog .ws-fcard__list { max-height: min(40vh, 320px); } /* the whole list of values, scrolling inside past that */
 .ws-fcard__members { display: grid; gap: var(--s2); }
 .ws-fcard__members[hidden] { display: none; }
 .ws-fcard__search { width: 100%; }
@@ -828,6 +842,7 @@
 .ws-fields > .ws-fieldset > .ws-group__head { position: sticky; top: 0; z-index: 1; background: var(--surface); box-sizing: border-box; height: calc(var(--ctl-h) + var(--s1)); padding-top: calc(2 * var(--s1)); }
 /* The open Marks card keeps its height up to 45% of the pane; beyond that, on a short window, it scrolls inside itself — the pane still never scrolls. */
 .ws-fields > .ws-shelf--marks { flex: none; max-height: 45%; overflow-y: auto; overscroll-behavior: contain; }
+.ws-fields > .ws-shelf--marks { margin-right: calc(-1 * var(--s1)); padding-right: var(--s1); } /* the shelf scrolls, so it clips: a count badge rides 4px outside its tile's corner, so the shelf takes 4px of the pane's gutter as its own padding and the badge stays whole, with no horizontal scrollbar */
 /* Expandable card (Core/edge-resize.js): hovering the bottom border lights it and shows the resize cursor; a dragged card keeps its own height (still capped at its content) and stops sharing the pane's leftover space. */
 .ws-fields > .ws-fieldset.is-sized { flex: none; height: var(--ws-h); }
 .ws-fields > .ws-fieldset.is-edge, .ws-fields > .ws-fieldset.is-edge * { cursor: ns-resize; }

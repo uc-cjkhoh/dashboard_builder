@@ -207,15 +207,15 @@ try {
     await settle(400);
     queries.length = 0;
     await ev(`(() => { __t.drag(__t.in(${J(U)}, 'region'), document.querySelector('.ws-tool[aria-label^="Filters"]')); return true; })()`);
-    await waitFor(`!!document.querySelector('[data-ctx^="filter:"]')`, 'filter pill');
-    await ev(`document.querySelector('[data-ctx^="filter:"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 200 }))`);
-    await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].find((o) => o.textContent.trim() === 'in').click()`);
-    await waitFor(`document.querySelector('select.ws-pill__in') !== null && document.querySelector('select.ws-pill__in').options.length === 3`, 'members listed');
+    await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'filter card');
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').click()`); // the card opens the filter's dialog, which lists the members (D195)
+    await waitFor(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all)').length === 3`, 'members listed');
     const members = queries.find((q) => (q.measures ?? []).length === 0 && q.limit === 201);
     must(members && members.source?.kind === 'union' && members.rowDimensions[0].column === 'region' && members.joins.length === 0, `member query: ${J(members)}`);
     queries.length = 0;
-    await ev(`(() => { const s = document.querySelector('select.ws-pill__in'); s.options[1].selected = true; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await ev(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all) input')[1].click()`);
     await settle(400);
+    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn').click()`);
     const q = lastQuery();
     must(q.filters.length === 1 && q.filters[0].op === 'in' && J(q.filters[0].values) === J(['EU']) && q.source.kind === 'union', `filtered query: ${J(q)}`);
   });

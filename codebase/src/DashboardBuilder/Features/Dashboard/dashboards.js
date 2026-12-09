@@ -7,7 +7,7 @@ import { fieldPillOptions, filterPillOptions, filterSummary, markGrid } from "./
 import { markExcludeWords } from "./mark-exclude.js";
 import { visibleTools } from "./toolbar-rules.js";
 import { roleOf, STAT_SINGLE_TABLE, showMeOptions, dimsFor } from "./show-me-rules.js";
-import { toggle, makeButton, toast, fieldError, confirmDestructive, copyText } from "../Core/ui.js";
+import { toggle, makeButton, toast, fieldError, confirmDestructive, copyText, openDialog, closeDialog } from "../Core/ui.js";
 import { isLive, liveFrames } from "../Core/live.js";
 import { LIMITS, number, percent, percentLabel, isFraction, PERCENT_MESSAGE, DEFAULT_PERCENTILE } from "../Core/validate.js";
 import { aggsFor, checkAdd, checkFilter, viewCounts, withCategories, opsFor, OP_LABELS } from "./filter-rules.js";
@@ -856,6 +856,7 @@ export function initDashboards() {
     }
     shownPills = pillKeys;
     shownFor = dash.id;
+    refreshFilterDialog(s);
   }
 
   // Esc clears the selection (the highlight and its bar) from the chart, the page or the bar itself, one thing at a time: a pinned or hovered tooltip, an open menu or dialog takes that Esc first
@@ -1877,6 +1878,16 @@ export function initDashboards() {
   }
   // Filter pill. The operator select drives which value control shows: a single input for the
   // scalar ops, a distinct-values multi-select for `in`, and two bounds for `between`.
+  // Switch a filter's operator (the pill's menu and the card's menu both): top-N ranks by the first shelf measure until another is picked; a list / range gets its empty values.
+  function setFilterOp(s, f, op) {
+    f.op = op;
+    if (f.op === "top" && !f.topBy) {
+      const e = planMeasures(s).find((m) => m.role === "shelf");
+      if (e) f.topBy = topByRef(e, calcFieldCtx());
+    }
+    if ((f.op === "in" || f.op === "notin") && !Array.isArray(f.values)) f.values = [];
+    if (f.op === "between" && !Array.isArray(f.values)) f.values = ["", ""];
+  }
   function filterPill(dash, s, f, i, list) {
     if (f.op === "notmark") return markExcludePill(dash, s, f, i, list);
     const shared = list === sharedFilters;
@@ -1886,13 +1897,7 @@ export function initDashboards() {
     const ctxId = `${shared ? "shared" : "filter"}:${i}`;
     const entries = () => bindEntries(filterPillOptions({ ops: opList, op: f.op, shared, canShare: !isCalcPill(f) }), (id) => {
       if (id.startsWith("op:")) {
-        f.op = id.slice(3);
-        if (f.op === "top" && !f.topBy) { // rank by the first shelf measure until the user picks another
-          const e = planMeasures(s).find((m) => m.role === "shelf");
-          if (e) f.topBy = topByRef(e, calcFieldCtx());
-        }
-        if ((f.op === "in" || f.op === "notin") && !Array.isArray(f.values)) f.values = [];
-        if (f.op === "between" && !Array.isArray(f.values)) f.values = ["", ""];
+        setFilterOp(s, f, id.slice(3));
         commit(dash, s); // re-render so the matching value control appears
       } else if (id === "share") toggleShared(dash, s, f, list, i); // share with every dashboard (moves it to the workbook's shared list), or take it back
     }, { keep: (id) => id.startsWith("op:"), custom: { value: () => filterValueEditor(dash, s, f, chk) } });
@@ -2085,7 +2090,16 @@ export function initDashboards() {
     b.setAttribute("aria-pressed", String(Boolean(f.param)));
     b.addEventListener("click", () => {
       if (f.param) { f.value = String(pv(f).value ?? ""); delete f.param; commit(dash, s); return; }
-      if (!choices.length) { toast(`No ${f.op === "top" ? "number" : paramTypeFor(f.category) ?? ""} parameter yet — add one from Workbook → Parameters….`, "info"); return; }
+      if (!choices.length) {
+        const msg = `No ${f.op === "top" ? "number" : paramTypeFor(f.category) ?? ""} parameter yet — add one from Workbook → Parameters….`;
+        const dlgBody = b.closest(".fdialog__body"); // inside the filter's modal dialog a page toast would sit under its backdrop: the message is a line in the dialog instead (D195)
+        if (!dlgBody) { toast(msg, "info"); return; }
+        dlgBody.querySelector(".fdialog__note")?.remove();
+        const note = el("div", "ws-note fdialog__note", msg);
+        note.setAttribute("role", "status");
+        dlgBody.append(note);
+        return;
+      }
       f.param = choices[0].id; commit(dash, s);
     });
     return b;
@@ -2255,55 +2269,103 @@ export function initDashboards() {
     return row;
   }
 
-  // The Filters flyout's cards: each of the sheet's filters (and the shared ones that apply here) as a card — a member checklist for a list filter, the filter's own editor otherwise.
+  // The Filters flyout's cards (D195): one clickable card per filter — the field's name, nothing else — that opens the filter's dialog (its values as checkboxes, or its operator and value box).
   // Same objects as the Filters tile's pills, so the two always agree. There is no strip of cards above the chart (D189).
+  const cardButtons = new WeakMap(); // a filter → its card's button, so the dialog hands focus back to it
   function filterCards(dash, s) {
     const list = [...s.filters.map((f, i) => ({ f, i, src: s.filters })), ...sharedFilters.map((f, i) => ({ f, i, src: sharedFilters }))];
     if (!list.length) return null;
     const row = el("div", "ws-fcards");
     row.setAttribute("aria-label", "Filter cards");
     for (const { f, i, src } of list) {
-      const card = el("div", `ws-fcard${checkFilter(f).state === "invalid" ? " is-invalid" : ""}`);
-      const head = el("div", "ws-fcard__head");
-      const listed = Boolean(memberMode(f)); // a member checklist folds away under its head; the other editors are one line and have nothing to fold
-      const fold = listed ? foldButton(f) : null;
-      const lead = el("div", "ws-fcard__lead"); // the title side: chevron, name, badges; the menu stays at the other end
-      if (fold) lead.append(fold);
-      lead.append(el("span", "ws-fcard__name", f.op === "notmark" ? "Excluded mark" : nameOf(f)));
-      if (memberMode(f) === "exclude") lead.append(el("span", "ws-fcard__op", "Exclude")); // the mode in words beside the name: its ticked members are struck through (D190)
-      if (src === sharedFilters) lead.append(el("span", "ws-pill__badge", "Shared"));
-      head.append(lead, cardMenu(dash, s, f, i, src)); // the card's own menu, as in Tableau: Include / Exclude values, Apply on every dashboard, Remove filter
-      card.append(head);
-      if (listed) {
-        const members = checklist(dash, s, f); // the search box and the list
-        members.hidden = foldedFilters.has(f);
-        fold.addEventListener("click", () => { const open = members.hidden; members.hidden = !open; if (open) foldedFilters.delete(f); else foldedFilters.add(f); setFold(fold, f); }); // no commit: nothing the query reads changed
-        card.append(members);
-      } else {
-        const body = el("div", "ws-fcard__body");
-        if (f.op === "notmark") body.append(el("span", null, markExcludeWords(f.marks ?? []))); // every value of the mark, together
-        else if (f.op !== "top") body.append(el("span", "ws-fcard__op", OP_LABELS[f.op] ?? f.op)); // top-N names itself
-        if (f.op !== "notmark") body.append(filterValueControl(dash, s, f));
-        card.append(body);
+      const chk = checkFilter(f);
+      const card = el("div", `ws-fcard${chk.state === "invalid" ? " is-invalid" : ""}`);
+      const label = f.op === "notmark" ? "Excluded mark" : nameOf(f);
+      const main = el("button", "ws-fcard__main");
+      main.type = "button";
+      main.setAttribute("aria-haspopup", "dialog");
+      main.title = chk.state === "invalid" ? `${chk.error} — click to edit` : memberMode(f) ? `Choose the values of ${label}` : `Edit the filter on ${label}`;
+      main.append(el("span", "ws-fcard__name", label));
+      if (src === sharedFilters) main.append(el("span", "ws-pill__badge", "Shared"));
+      if (chk.state === "invalid") main.append(icon("warning", { size: 14 })); // not applied: the dashed edge, this icon and the reason in the tooltip (never colour alone)
+      main.addEventListener("click", () => openFilterDialog(dash, s, f, src));
+      cardButtons.set(f, main);
+      const tools = el("div", "ws-fcard__tools");
+      tools.append(cardMenu(dash, s, f, i, src)); // the card's own menu: Include / Exclude values, the operator, Apply on every dashboard, Remove filter
+      card.append(main, tools);
+      const clash = chk.state === "invalid" ? null : conflictFor(src, i); // two filters on one field that cannot both be true: said on both cards (D194)
+      if (clash) {
+        card.classList.add("is-invalid");
+        const warn = el("div", "ws-fcard__warn");
+        warn.append(icon("warning", { size: 14 }), el("span", null, clash));
+        card.append(warn);
       }
       row.append(card);
     }
     return row;
   }
-  // The filter cards in the Filters flyout fold: the open / folded state is the filter object's own (a tick edits it in place, so it survives the rebuild every edit causes), kept in memory only —
-  // never saved with the workbook (D188). Open is the default.
-  const foldedFilters = new WeakSet();
-  const setFold = (btn, f) => {
-    const open = !foldedFilters.has(f);
-    btn.replaceChildren(icon(open ? "chevron" : "chevron-right"));
-    btn.setAttribute("aria-expanded", String(open));
-    btn.setAttribute("aria-label", `${open ? "Collapse" : "Expand"} the values of ${nameOf(f)}`);
-  };
-  function foldButton(f) {
-    const b = iconButton("chevron", "");
-    b.classList.add("ws-fcard__fold");
-    setFold(b, f);
-    return b;
+  // The filter's dialog (D195): what the card no longer shows. A list filter shows the mode (`Exclude`, when it is one) over a search box and ALL the field's distinct values as checkboxes (bounded: 200, golden rule 3);
+  // any other filter shows its operator beside its value box; an excluded mark shows its words. Every change applies at once, as it did in the flyout: there is no Cancel, Done / ✕ / Esc just close.
+  // Only this dialog can change the filter while it is open (it is modal), so a list ticks itself in place (memberList's sync) and the other editors are rebuilt after each commit (refreshFilterDialog).
+  let filterDlg = null; // { f, dlg, fill }
+  function openFilterDialog(dash, s, f, src) {
+    closeFilterDialog(false);
+    const label = f.op === "notmark" ? "Excluded mark" : nameOf(f);
+    const dlg = el("dialog", "dialog fdialog");
+    const head = el("div", "fdialog__head");
+    const title = el("h3", "ws-toolpanel__title");
+    title.id = "fdialog-title";
+    title.append(icon("filter"), ` ${label}`);
+    if (src === sharedFilters) title.append(" ", el("span", "ws-pill__badge", "Shared"));
+    dlg.setAttribute("aria-labelledby", title.id);
+    const close = iconButton("close", "Close");
+    head.append(title, close);
+    const body = el("div", "fdialog__body");
+    const foot = el("div", "dialog__foot");
+    const done = makeButton("Done", "btn btn--primary");
+    foot.append(done);
+    dlg.append(head, body, foot);
+    const fill = () => {
+      body.replaceChildren();
+      if (memberMode(f)) {
+        if (memberMode(f) === "exclude") body.append(el("span", "ws-fcard__op", "Exclude")); // the mode in words: its ticked members are struck through (D190)
+        body.append(checklist(dash, s, f)); // the search box and every distinct value
+      } else if (f.op === "notmark") {
+        body.append(el("span", null, markExcludeWords(f.marks ?? []))); // every value of the mark, together
+      } else {
+        const row = el("div", "ws-fcard__body");
+        if (f.op !== "top") row.append(el("span", "ws-fcard__op", OP_LABELS[f.op] ?? f.op)); // top-N names itself
+        row.append(filterValueEditor(dash, s, f, checkFilter(pv(f)))); // the value box, with the reason marked on the box that failed
+        body.append(row);
+      }
+    };
+    filterDlg = { f, dlg, body, fill, s };
+    const finish = () => closeFilterDialog(true);
+    close.addEventListener("click", finish);
+    done.addEventListener("click", finish);
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); finish(); });
+    document.body.append(dlg);
+    fill();
+    openDialog(dlg);
+    (dlg.querySelector(".ws-fcard__search, input, select") ?? done).focus({ preventScroll: true });
+  }
+  function closeFilterDialog(refocus) {
+    if (!filterDlg) return;
+    const { f, dlg } = filterDlg;
+    filterDlg = null;
+    closeDialog(dlg);
+    if (refocus) cardButtons.get(f)?.focus({ preventScroll: true });
+  }
+  // After every render: the dialog follows its filter. A list syncs itself in place; the other editors are rebuilt (an invalid value is marked on its box) and the focus goes back to the same control.
+  function refreshFilterDialog(s) {
+    if (!filterDlg) return;
+    const { f, body, fill } = filterDlg;
+    if (!s.filters.includes(f) && !sharedFilters.includes(f)) { closeFilterDialog(false); return; }
+    if (memberMode(f)) return;
+    const controls = () => [...body.querySelectorAll("input, select, button")];
+    const at = controls().indexOf(document.activeElement);
+    fill();
+    if (at >= 0) controls()[at]?.focus({ preventScroll: true });
   }
   // The card's menu (D190): a ⋯ button that opens, under it, Include values / Exclude values (a member list), Apply on every dashboard (a filter on a plain column) and Remove filter.
   function cardMenu(dash, s, f, i, src) {
@@ -2315,6 +2377,11 @@ export function initDashboards() {
     const entries = () => {
       const mode = memberMode(f), out = [];
       if (mode) out.push({ type: "radio", label: "Include values", checked: mode === "keep", onSelect: () => setMode("keep") }, { type: "radio", label: "Exclude values", checked: mode === "exclude", onSelect: () => setMode("exclude") }, { type: "sep" });
+      if (f.op !== "notmark") { // every operator the field's type allows, as on the Filters tile's pill (D194)
+        const ops = opsFor(f.category, { calc: isCalcPill(f) });
+        for (const v of ops.includes(f.op) ? ops : [...ops, f.op]) out.push({ type: "radio", label: OP_LABELS[v] ?? v, checked: v === f.op, onSelect: () => { setFilterOp(s, f, v); commit(dash, s); } });
+        out.push({ type: "sep" });
+      }
       if (f.op !== "notmark" && !isCalcPill(f)) out.push({ type: "check", label: "Apply on every dashboard", checked: src === sharedFilters, onSelect: () => toggleShared(dash, s, f, src, i) }, { type: "sep" });
       out.push({ type: "item", label: "Remove filter", onSelect: () => { src.splice(i, 1); commit(dash, s); } });
       return out;
@@ -2351,7 +2418,12 @@ export function initDashboards() {
     const box = el("div", "ws-fcard__list");
     wrap.append(search, box);
     box.append(el("span", "ws-note", "Loading…"));
-    const rows = [];
+    const rows = []; // { row, label, raw, cb, text, val }
+    let allBox = null;
+    const sync = () => { // tick state, strike-through and (All) follow `values`, in place: the dialog is not rebuilt after each tick, so a second tick starts from the first
+      if (allBox) allBox.checked = isAll(values);
+      for (const r of rows) { r.cb.checked = !r.cb.disabled && isTicked(mode, values, r.val); r.text.classList.toggle("ws-fcard__struck", mode === "exclude" && r.cb.checked); }
+    };
     const none = el("span", "ws-note", "No values match."); none.hidden = true;
     const applySearch = () => {
       let any = false;
@@ -2365,8 +2437,8 @@ export function initDashboards() {
       const shown = vals.slice(0, DISTINCT_SHOWN), seen = new Set(shown.map((v) => (v == null ? "" : String(v))));
       const members = [...shown, ...values.filter((v) => !seen.has(v))]; // the filter's own values past the first 200 (or not among the members) still show, so its state is never hidden
       const all = el("label", "ws-fcard__item ws-fcard__all");
-      const allBox = el("input"); allBox.type = "checkbox"; allBox.checked = isAll(values);
-      allBox.addEventListener("change", () => { if (!allBox.checked) { allBox.checked = true; return; } onValues([]); }); // nothing to clear when it is already checked
+      allBox = el("input"); allBox.type = "checkbox"; allBox.checked = isAll(values);
+      allBox.addEventListener("change", () => { if (!allBox.checked) { allBox.checked = true; return; } values = []; onValues(values); sync(); }); // nothing to clear when it is already checked
       all.append(allBox, el("span", null, "(All)"));
       box.append(all);
       for (const v of members) {
@@ -2374,13 +2446,14 @@ export function initDashboards() {
         const row = el("label", "ws-fcard__item");
         const cb = el("input"); cb.type = "checkbox"; cb.checked = isTicked(mode, values, val);
         if (mode === "exclude" && v === null) { cb.disabled = true; cb.checked = false; row.title = "Exclude keeps the rows that have no value"; } // the server's `not in` never drops them, so the box can't say they are out
-        cb.addEventListener("change", () => onValues(withTicked(mode, values, val, cb.checked)));
+        cb.addEventListener("change", () => { values = withTicked(mode, values, val, cb.checked); onValues(values); sync(); });
         const lab = aliasOf(aliases, v); // show the label; the raw value stays the filter value (and the tooltip / secondary text)
         const text = v == null ? "—" : lab ?? String(v);
-        row.append(cb, el("span", mode === "exclude" && cb.checked ? "ws-fcard__struck" : null, text)); // Exclude: a ticked member reads struck through, a mark beyond colour
+        const textEl = el("span", mode === "exclude" && cb.checked ? "ws-fcard__struck" : null, text); // Exclude: a ticked member reads struck through, a mark beyond colour
+        row.append(cb, textEl);
         if (lab !== undefined) { row.title = String(v); row.append(el("span", "ws-fcard__raw", String(v))); }
         box.append(row);
-        rows.push({ row, label: text, raw: v == null ? "" : String(v) });
+        rows.push({ row, label: text, raw: val, cb, text: textEl, val });
       }
       box.append(none);
       if (vals.length > DISTINCT_SHOWN) box.append(el("span", "ws-note", "Showing the first 200 values — search covers these."));
@@ -2637,6 +2710,12 @@ export function initDashboards() {
     head.append(close);
     panel.append(head);
     if (tool.noSlot) { if (tool.editor) panel.append(tool.editor); if (tool.key === "tooltip" && tipFly?.sheet === s) tipFly.panel = panel; return panel; } // no field slot: the editor is the whole flyout
+    if (tool.key === "filters" && tool.editor) { // the filter cards already list every filter (each with its own menu), so the pills' slot would repeat them: the cards are the flyout, and the whole panel takes a dropped field
+      wireFieldDrop(panel, tool.onDrop);
+      panel.append(tool.editor);
+      if (tool.note) panel.append(el("span", "ws-shelf__note", tool.note));
+      return panel;
+    }
     const zone = el("div", "ws-toolpanel__zone"); // the dashed drop target holds the pills only (none, no zone)
     for (const p of tool.pills) zone.append(p);
     const slot = slotSection(tool.pills.length ? zone : addFieldRow(tool)); // before a drop the slot is the Drop Field Here row (a target only, no list, D156); once it holds a field, only the pills' zone

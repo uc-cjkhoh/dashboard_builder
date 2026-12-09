@@ -85,9 +85,9 @@ Options are not inline. Right-click a pill (or focus it and press `Enter` / the 
 - a measure: aggregation radios, **Table calculation…** (opens its editor);
 - a number: **Continuous** (measure) / **Discrete** (dimension) radios; any other flippable pill: **Use as dimension / measure**; and **Field choices…**;
 - a date dimension: the date part radios with **Finer** / **Coarser**, and the **Show all date labels** tick;
-- a filter: its operator radios, **Apply on every dashboard** and the value editor.
+- a filter: its operator radios, **Apply on every dashboard** and the value editor. In the Filters flyout this is the ⋯ menu on the filter's card, which also has Include / Exclude values and Remove filter (the card itself opens the filter's values dialog, D195); the flyout shows no filter pills once a filter exists ([D194](../../decisions/decisions-filters.md#d194--the-filters-flyout-has-no-slot-once-it-holds-a-filter-the-cards-are-the-flyout)).
 
-The pill itself shows its name (a filter: name, operator and value), the cast tag, and Remove. A measure pill also shows its aggregation before the name ("Sum · orders.quantity") and, when a table calculation is on, its short name after it ("· running total"); the name is cut with an ellipsis and the full text ("Sum of orders.quantity · running total") is the tooltip. The automatic caption names a table calculation too ("sum quantity · % of total by …").
+The pill itself shows its name (a filter: its card in the Filters flyout is a borderless filled tile showing the name only; the operator and value are in the card's dialog, D195), the cast tag, and Remove. A measure pill also shows its aggregation before the name ("Sum · orders.quantity") and, when a table calculation is on, its short name after it ("· running total"); the name is cut with an ellipsis and the full text ("Sum of orders.quantity · running total") is the tooltip. The automatic caption names a table calculation too ("sum quantity · % of total by …").
 
 ### Aggregation
 

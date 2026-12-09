@@ -133,19 +133,26 @@ try {
   const opSelect = `document.querySelector('select[aria-label^="Filter operator for"]')`;
   const shot = async (name) => { try { writeFileSync(join(SHOTS, name), Buffer.from((await b.send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } catch { /* optional */ } };
 
+  // The Filters flyout is one clickable card per filter (D195): its ⋯ menu holds the operators; its dialog holds the members as checkboxes.
+  const CARD = '#ws-toolfly .ws-fcard__main', DLG = 'dialog.fdialog[open]', ITEMS = `${DLG} .ws-fcard__item:not(.ws-fcard__all)`;
+  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
+  const openCard = async () => { await closeDlg(); await ev(`document.querySelector('${CARD}').click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter dialog'); };
+  const openMenu = async () => { await closeDlg(); await ev(`document.querySelector('#ws-toolfly .ws-fcard__menu').click()`); await waitFor(`document.querySelector('.ctx-menu') !== null`, 'card menu'); };
+  const checkedRadios = () => ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio][aria-checked=true]')].map((o) => o.textContent.trim())`);
+
   await check('not in: pick two members, the query carries op notin with both values', async () => {
     await dragChip('region', `__t.zone('rows')`);
     await dragChip('amount', `__t.zone('columns')`);
     await ev(`(() => { __t.drag(__t.chip('region'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('[data-ctx^="filter:"]')`, 'filter pill');
-    await ev(`document.querySelector('[data-ctx^="filter:"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 200 }))`);
+    await waitFor(`!!document.querySelector('${CARD}')`, 'filter card');
+    await openMenu();
     const ops = await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].map((o) => o.textContent.trim())`);
     must(ops.includes('not in') && ops.includes('in'), `operators: ${J(ops)}`);
     await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].find((o) => o.textContent.trim() === 'not in').click()`);
-    await waitFor(`document.querySelector('select.ws-pill__in') !== null`, 'multi-select shown for not in');
-    await waitFor(`document.querySelector('select.ws-pill__in').options.length === 3 && document.querySelector('select.ws-pill__in').options[0].value === 'APAC'`, 'members listed');
+    await openCard();
+    await waitFor(`document.querySelectorAll('${ITEMS}').length === 3 && document.querySelector('${ITEMS}').textContent.trim() === 'APAC'`, 'members listed (in the dialog)');
     queries.length = 0;
-    await ev(`(() => { const s = document.querySelector('select.ws-pill__in'); s.options[0].selected = true; s.options[2].selected = true; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await ev(`(() => { const r = document.querySelectorAll('${ITEMS} input'); r[0].click(); r[2].click(); return true; })()`);
     await settle(400);
     const f = (lastQuery()?.filters ?? [])[0];
     must(f && f.op === 'notin' && J(f.values) === J(['APAC', 'US']), `filter sent: ${J(f)}`);
@@ -153,17 +160,23 @@ try {
   });
 
   await check('not in: survives a re-render with the same selection and label', async () => {
-    await waitFor(`document.querySelector('select.ws-pill__in') !== null`, 'control');
-    const sel = await ev(`[...document.querySelector('select.ws-pill__in').selectedOptions].map((o) => o.value)`);
-    must(J(sel) === J(['APAC', 'US']), `selected: ${J(sel)}`);
-    must(await ev(`document.querySelector('.ctx-menu [role=menuitemradio][aria-checked=true]').textContent.trim()`) === 'not in', 'operator label');
+    must(await ev(`[...document.querySelectorAll('${ITEMS}')].map((r) => r.querySelector('input').checked).join() === 'true,false,true'`), 'the dialog lost the ticks');
+    await openMenu();
+    must((await checkedRadios()).includes('not in'), `operator label: ${J(await checkedRadios())}`);
+    await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await openCard();
+    await waitFor(`document.querySelectorAll('${ITEMS}').length === 3`, 'members listed again');
+    must(await ev(`[...document.querySelectorAll('${ITEMS}')].map((r) => r.querySelector('input').checked).join() === 'true,false,true'`), 'a re-opened dialog lost the ticks');
   });
 
   await check('not in: an empty selection sends no filter (no-op, not an error)', async () => {
     queries.length = 0;
-    await ev(`(() => { const s = document.querySelector('select.ws-pill__in'); for (const o of s.options) o.selected = false; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await ev(`(() => { const r = document.querySelectorAll('${ITEMS} input'); r[0].click(); r[2].click(); return true; })()`);
     await settle(400);
-    must(!(lastQuery()?.filters ?? []).length, `filters sent: ${J(lastQuery()?.filters)}`);
+    const held = await ev(`import('/features/Core/store.js').then((m) => JSON.stringify(m.activeWorksheet().sheet.filters.map((f) => [f.op, f.values])))`).then(JSON.parse); // the sheet, not the last request: the plain query is already cached, so emptying the list sends none
+    must(J(held) === J([['notin', []]]), `sheet filters: ${J(held)}`);
+    must(queries.every((q) => (q.filters ?? []).every((f) => !(f.op === 'notin' && (f.values ?? []).length === 0))), `an empty not in was sent: ${J(queries.map((q) => q.filters))}`);
+    await closeDlg();
   });
 
   await check('dark theme renders the not in control', async () => {

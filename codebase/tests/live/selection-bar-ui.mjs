@@ -208,7 +208,11 @@ try {
   const filtersIn = () => J(lastQuery().filters.map((f) => [f.column, f.op, f.values ?? f.value]));
   const selNow = () => ev(`(async () => (await import('/features/Core/store.js')).activeWorksheet().sheet.selection ?? null)()`);
   const removeCard = async (i = 0) => { await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard .ws-fcard__menu')[${i}].click()`); await waitFor(`!!document.querySelector('.ctx-menu')`, 'the card menu'); await ev(`[...document.querySelectorAll('.ctx-menu .menu__item')].find((x) => x.textContent.trim() === 'Remove filter').click()`); await settle(500); };
-  const flyCards = () => ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard')].map((c) => ({ name: c.querySelector('.ws-fcard__name')?.textContent, open: c.querySelector('.ws-fcard__fold')?.getAttribute('aria-expanded'), listHidden: c.querySelector('.ws-fcard__members')?.hidden, all: c.querySelector('.ws-fcard__all input')?.checked, items: [...c.querySelectorAll('.ws-fcard__item:not(.ws-fcard__all)')].map((i) => [i.textContent, i.querySelector('input').checked]) }))`);
+  const flyCards = () => ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard')].map((c) => ({ name: c.querySelector('.ws-fcard__name')?.textContent }))`); // a card is its name alone (D195)
+  const DLG = 'dialog.fdialog[open]';
+  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
+  const openCard = async (n) => { await closeDlg(); await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__main')[${n}].click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter dialog'); };
+  const dlgItems = () => ev(`(() => { const d = document.querySelector('${DLG}'); return { all: d.querySelector('.ws-fcard__all input')?.checked, items: [...d.querySelectorAll('.ws-fcard__item:not(.ws-fcard__all)')].map((i) => [i.textContent, i.querySelector('input').checked]) }; })()`);
   await check('Keep only saves one `in` filter per key and the selection goes with its bar; the Filters flyout opens on them', async () => {
     await ev(`document.querySelector('#ws-selbar [data-fk="keep"]').click()`); await settle(500);
     must(filtersIn() === J([['region', 'in', ['EU']], ['channel', 'in', ['app']]]), filtersIn());
@@ -221,22 +225,21 @@ try {
     await ev(`document.querySelector('#ws-selbar [data-fk="clear"]').click()`); await settle(300);
     must(!(await card()) && filtersIn() === J([['region', 'in', ['EU']], ['channel', 'in', ['app']]]), 'clearing the highlight changed the filters');
   });
-  await check('each filter card lists "(All)" and every distinct value with a checkbox (ticked = selected) and folds with its chevron', async () => {
+  await check('each filter card is its name; its dialog lists "(All)" and every distinct value with a checkbox (ticked = selected)', async () => {
     await openTile('filters');
-    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__item').length >= 8`, 'the member lists loaded');
-    const cards = await flyCards();
-    const region = cards.find((c) => /region/.test(c.name));
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__main').length === 2`, 'two cards');
+    must(await ev(`!document.querySelector('#ws-toolfly .ws-fcard__item, #ws-toolfly .ws-fcard__fold, #ws-toolfly .ws-fcard__members')`), 'the flyout still lists values or folds');
+    const names = (await flyCards()).map((c) => c.name);
+    const at = names.findIndex((n) => /region/.test(n));
+    await openCard(at);
+    await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length >= 5`, 'the member list loaded');
+    const region = await dlgItems();
     must(region.items.length === 8 && region.all === false && J(region.items.filter((i) => i[1]).map((i) => i[0])) === J(['EU']), 'region list: ' + J(region));
-    must(cards.every((c) => c.open === 'true' && !c.listHidden), 'a card is not open by default: ' + J(cards));
-    await ev(`document.querySelector('#ws-toolfly .ws-fcard__fold').click()`);
-    let c2 = await flyCards();
-    must(c2[0].open === 'false' && c2[0].listHidden === true && c2[1].open === 'true' && c2[1].listHidden === false, 'folding the first card: ' + J(c2));
-    must(/^Expand/.test(await ev(`document.querySelector('#ws-toolfly .ws-fcard__fold').getAttribute('aria-label')`)), 'the folded chevron does not offer Expand');
-    const n = queries.length;
-    await ev(`document.querySelector('#ws-toolfly .ws-fcard__fold').click()`);
-    c2 = await flyCards();
-    must(c2[0].open === 'true' && c2[0].listHidden === false && queries.length === n, 'expanding the first card again: ' + J(c2) + ' (folding is no query)');
     await shot('selection-1-filters.png');
+    { const { designProbe, formatProbe } = await import('./design-probe.mjs');
+      const r = await designProbe(ev, DLG, { sleep: b.sleep });
+      console.log('filter dialog probe: ' + (r.findings.length ? '\n' + formatProbe(r) : 'no findings')); }
+    await closeDlg();
     { const { designProbe, formatProbe } = await import('./design-probe.mjs');
       const r = await designProbe(ev, '#ws-toolfly .ws-toolpanel', { sleep: b.sleep });
       console.log('filters flyout probe: ' + (r.findings.length ? '\n' + formatProbe(r) : 'no findings')); }
@@ -257,8 +260,11 @@ try {
     must(f.length === 1 && f[0].column === 'Exclude selected mark' && f[0].db === '' && f[0].calc.k === 'not' && f[0].calc.arg.op === 'and', 'the request: ' + J(f)); // never a != per key
     must(!(await card()) && (await selNow()) === null, 'the card or the selection stayed after Exclude');
     await waitFor(`!!${fly} && !${fly}.hidden && document.querySelectorAll('#ws-toolfly .ws-fcard').length === 1`, 'the flyout lists the excluded mark');
-    const text = await ev(`document.querySelector('#ws-toolfly .ws-fcard').textContent.replace(/\\s+/g, ' ').trim()`);
+    must(/^Excluded mark$/.test(await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').textContent.trim()`)), 'the card is its name alone');
+    await openCard(0);
+    const text = await ev(`document.querySelector('${DLG}').textContent.replace(/\\s+/g, ' ').trim()`);
     must(/Excluded mark/.test(text) && /region = EU/.test(text) && /channel = app/.test(text), text);
+    await closeDlg();
     await removeCard(0);
     must(!(await card()) && (await selNow()) === null && (await ev(`(async () => (await import('/features/Core/store.js')).activeWorksheet().sheet.filters.length)()`)) === 0, 'something came back');
     await closePanels();

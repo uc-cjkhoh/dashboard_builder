@@ -136,10 +136,16 @@ try {
   const shot = async (name) => { try { writeFileSync(join(SHOTS, name), Buffer.from((await b.send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } catch { /* optional */ } };
 
   const newCalcNamed = async (name, formula) => { await openNewDialog(); await fillDialog(name, formula); await saveDialog(); };
+  // The Filters flyout is one clickable card per filter (D195): its ⋯ menu holds the operators; its dialog holds the values / the value box.
+  const CARD = '#ws-toolfly .ws-fcard__main', DLG = 'dialog.fdialog[open]';
+  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
+  const openCard = async (n = 0) => { await closeDlg(); await ev(`document.querySelectorAll('${CARD}')[${n}].click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter dialog'); };
   const openFilterMenu = async () => {
-    await ev(`document.querySelector('[data-ctx^="filter:"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 200 }))`);
+    await closeDlg();
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__menu').click()`);
     await waitFor(`document.querySelector('.ctx-menu') !== null`, 'filter menu');
   };
+  const removeCard = async () => { await openFilterMenu(); await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitem]')].find((o) => o.textContent.trim() === 'Remove filter').click()`); };
   const menuOps = () => ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].map((o) => o.textContent.trim())`);
   const pickOp = (label) => ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].find((o) => o.textContent.trim() === ${J(label)}).click()`);
 
@@ -150,52 +156,55 @@ try {
   await newCalcNamed('Region calc', '[orders.region]');
   await newCalcNamed('Unit price', 'SUM([orders.amount]) / SUM([orders.qty])');
 
-  await check('a row-level number dropped on Filters becomes a filter pill; its query carries the tree, the label and a bound value', async () => {
+  await check('a row-level number dropped on Filters becomes a filter card; its query carries the tree, the label and a bound value', async () => {
     await ev(`(() => { __t.drag(__t.chip('Net'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('[data-ctx^="filter:"]')`, 'filter pill');
+    await waitFor(`!!document.querySelector('${CARD}')`, 'filter card');
     must(!/can't be a filter/.test(await toastText()), `toast: ${J(await toastText())}`);
     await openFilterMenu();
     const ops = await menuOps();
     must(ops.includes('between') && ops.includes('>') && !ops.includes('top'), `operators: ${J(ops)}`);
     await pickOp('>');
-    await waitFor(`document.querySelector('.ctx-menu input.ws-pill__val') !== null`, 'value input');
+    await openCard();
+    await waitFor(`document.querySelector('${DLG} input.ws-pill__val') !== null`, 'value input (in the dialog)');
     queries.length = 0;
-    await ev(`(() => { const i = document.querySelector('.ctx-menu input.ws-pill__val'); i.value = '100'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await ev(`(() => { const i = document.querySelector('${DLG} input.ws-pill__val'); i.value = '100'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     await settle(400);
     const f = (lastQuery()?.filters ?? [])[0];
     must(f && f.op === '>' && f.value === '100' && f.column === 'Net' && f.db === '' && f.table === '' && f.calc?.k === 'bin', `filter sent: ${J(f)}`);
     must(hasKey(f.calc, 'column') && J(f.calc).includes('"amount"'), `tree: ${J(f.calc)}`);
     await shot('calc-filter-light.png');
+    await closeDlg();
   });
 
   await check('a text calculation: in lists its members from a one-dimension calculated query, then filters by the picked two', async () => {
-    await ev(`document.querySelector('[data-ctx^="filter:"] .ws-pill__remove, [data-ctx^="filter:"] button[aria-label^="Remove"]')?.click()`);
-    await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await waitFor(`!document.querySelector('[data-ctx^="filter:"]')`, 'filter removed');
+    await removeCard();
+    await waitFor(`!document.querySelector('${CARD}')`, 'filter removed');
     await ev(`(() => { __t.drag(__t.chip('Region calc'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('[data-ctx^="filter:"]')`, 'second filter pill');
+    await waitFor(`!!document.querySelector('${CARD}')`, 'second filter card');
     await openFilterMenu();
     const ops = await menuOps();
     must(ops.includes('contains') && ops.includes('in') && !ops.includes('top'), `text operators: ${J(ops)}`);
     queries.length = 0;
     await pickOp('in');
-    await waitFor(`document.querySelector('select.ws-pill__in')?.options.length === 3`, 'members listed');
+    await openCard();
+    await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all)').length === 3`, 'members listed (in the dialog)');
     const m = queries.find((q) => (q.measures ?? []).length === 0 && (q.rowDimensions ?? []).length === 1);
     must(m && m.rowDimensions[0].calc && m.rowDimensions[0].column === 'Region calc' && m.limit === 201 && (m.filters ?? []).length === 0, `member query: ${J(m)}`);
     queries.length = 0;
-    await ev(`(() => { const s = document.querySelector('select.ws-pill__in'); s.options[0].selected = true; s.options[2].selected = true; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await ev(`(() => { const r = document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input'); r[0].click(); r[2].click(); return true; })()`);
     await settle(400);
+    await closeDlg();
     const f = (lastQuery()?.filters ?? [])[0];
     must(f && f.op === 'in' && J(f.values) === J(['APAC', 'US']) && f.calc?.k === 'field', `filter sent: ${J(f)}`);
   });
 
   await check('an aggregate calculation dropped on Filters is refused in words and adds nothing', async () => {
-    const before = await ev(`document.querySelectorAll('[data-ctx^="filter:"]').length`);
+    const before = await ev(`document.querySelectorAll('${CARD}').length`);
     await ev(`(() => { __t.drag(__t.chip('Unit price'), ${filterTool}); return true; })()`);
     await b.sleep(300);
     const t = await toastText();
     must(/Unit price.*can't be a filter.*aggregates/.test(t), `toast: ${J(t)}`);
-    must((await ev(`document.querySelectorAll('[data-ctx^="filter:"]').length`)) === before, 'a filter was added');
+    must((await ev(`document.querySelectorAll('${CARD}').length`)) === before, 'a filter was added');
   });
 
   await check('the filter goes when its calculation is deleted', async () => {
@@ -204,17 +213,19 @@ try {
     const text = await ev(`(${confirmOpen}).textContent`);
     must(/Region calc/.test(text), `confirm text: ${J(text)}`);
     await ev(`[...(${confirmOpen}).querySelectorAll('button')].find((x) => x.textContent === 'Delete').click()`);
-    await waitFor(`!document.querySelector('[data-ctx^="filter:"]')`, 'filter gone with its calculation');
+    await waitFor(`!document.querySelector('${CARD}')`, 'filter gone with its calculation');
   });
 
   await check('a histogram applies a calculated filter that reads its table: the request carries the tree; no "ignored" notice', async () => {
     await ev(`(() => { __t.drag(__t.chip('Net'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('[data-ctx^="filter:"]')`, 'filter pill');
+    await waitFor(`!!document.querySelector('${CARD}')`, 'filter card');
     await openFilterMenu();
     await pickOp('>');
-    await waitFor(`document.querySelector('.ctx-menu input.ws-pill__val') !== null`, 'value input');
-    await ev(`(() => { const i = document.querySelector('.ctx-menu input.ws-pill__val'); i.value = '100'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await openCard();
+    await waitFor(`document.querySelector('${DLG} input.ws-pill__val') !== null`, 'value input (in the dialog)');
+    await ev(`(() => { const i = document.querySelector('${DLG} input.ws-pill__val'); i.value = '100'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     await settle(400);
+    await closeDlg();
     histograms.length = 0;
     await ev(`document.querySelector('.ws-pick--chart .ws-pick__btn').click()`);
     await ev(`[...document.querySelectorAll('.ws-charttypes .menu__item')].find((x) => x.textContent.trim() === 'Histogram').click()`);
@@ -225,14 +236,13 @@ try {
     await shot('calc-filter-histogram.png');
     await ev(`document.querySelector('.ws-pick--chart .ws-pick__btn').click()`);
     await ev(`[...document.querySelectorAll('.ws-charttypes .menu__item')].find((x) => x.textContent.trim() === 'Bar').click()`);
-    await ev(`document.querySelector('[data-ctx^="filter:"] .ws-pill__remove, [data-ctx^="filter:"] button[aria-label^="Remove"]')?.click()`);
-    await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await waitFor(`!document.querySelector('[data-ctx^="filter:"]')`, 'filter removed');
+    await removeCard();
+    await waitFor(`!document.querySelector('${CARD}')`, 'filter removed');
   });
 
-  await check('dark theme renders the calculated filter pill', async () => {
+  await check('dark theme renders the calculated filter card', async () => {
     await ev(`(() => { __t.drag(__t.chip('Net'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('[data-ctx^="filter:"]')`, 'pill');
+    await waitFor(`!!document.querySelector('${CARD}')`, 'card');
     await ev(`document.documentElement.setAttribute('data-theme', 'dark')`);
     await shot('calc-filter-dark.png');
   });

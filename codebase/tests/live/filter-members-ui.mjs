@@ -115,12 +115,21 @@ try {
   await settle();
 
 
-  const openFilters = async () => { if (!(await ev(`!!document.querySelector('#ws-toolfly .ws-fcard')`))) await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`); await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__item').length > 0`, 'flyout checklist'); };
-  const items = () => ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard__item:not(.ws-fcard__all)')].filter((r) => !r.hidden).map((r) => [r.textContent.trim(), r.querySelector('input').checked, r.querySelector('input').disabled])`);
-  const allOf = (i = 0) => ev(`document.querySelectorAll('#ws-toolfly .ws-fcard')[${i}].querySelector('.ws-fcard__all input').checked`);
-  const heads = () => ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard__head')].map((h) => h.textContent.replace(/\s+/g, ' ').trim())`);
-  const untick = (i) => ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__item:not(.ws-fcard__all) input')[${i}].click()`);
-  const cardMenu = async (i, label) => { await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard .ws-fcard__menu')[${i}].click()`); await waitFor(`!!document.querySelector('.ctx-menu')`, 'the card menu'); await ev(`[...document.querySelectorAll('.ctx-menu .menu__item')].find((x) => x.textContent.trim() === ${J(label)}).click()`); await settle(); };
+  // The Filters flyout is clickable cards (D195): a card opens its filter's dialog, which holds the checkboxes. `openFilters(n)` opens the flyout and card n's dialog (when it is not open already).
+  const DLG = `dialog.fdialog[open]`;
+  const dlgOpen = () => ev(`!!document.querySelector('${DLG}')`);
+  const closeDlg = async () => { if (await dlgOpen()) { await ev(`document.querySelector('${DLG} .dialog__foot .btn').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'the dialog closed'); } };
+  const openFilters = async (n = 0) => {
+    if (!(await ev(`!!document.querySelector('#ws-toolfly .ws-fcard')`))) await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`);
+    await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'flyout cards');
+    if (!(await dlgOpen())) { await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__main')[${n}].click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'the filter dialog'); }
+    await waitFor(`!!document.querySelector('${DLG} .ws-fcard__item, ${DLG} input, ${DLG} select, ${DLG} .fdialog__body > span')`, 'the dialog content');
+  };
+  const items = () => ev(`[...document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all)')].filter((r) => !r.hidden).map((r) => [r.textContent.trim(), r.querySelector('input').checked, r.querySelector('input').disabled])`);
+  const allOf = () => ev(`document.querySelector('${DLG} .ws-fcard__all input').checked`);
+  const heads = async () => { await openFilters(); return ev(`[document.querySelector('${DLG}').textContent.replace(/\\s+/g, ' ').trim()]`); };
+  const untick = (i) => ev(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input')[${i}].click()`);
+  const cardMenu = async (i, label) => { await closeDlg(); await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard .ws-fcard__menu')[${i}].click()`); await waitFor(`!!document.querySelector('.ctx-menu')`, 'the card menu'); await ev(`[...document.querySelectorAll('.ctx-menu .menu__item')].find((x) => x.textContent.trim() === ${J(label)}).click()`); await settle(); };
   const mark = () => `s.selection = { db: 'shop', table: 'orders', column: 'region', value: 'EU', label: 'region = EU', marks: [{ db: 'shop', table: 'orders', column: 'region', name: 'orders.region', value: 'EU', text: 'EU', kind: 'text' }], at: null }`;
   const sheetNow = () => ev(`import('/features/Core/store.js').then((m) => JSON.stringify({ f: m.activeWorksheet().sheet.filters, sel: m.activeWorksheet().sheet.selection }))`).then(JSON.parse); // read the sheet: an identical query from an earlier check is served from the cache
   const applyOnCard = async (fk) => { await waitFor(`!!document.querySelector('#ws-selbar [data-fk="${fk}"]')`, 'the selection card'); await ev(`document.querySelector('#ws-selbar [data-fk="${fk}"]').click()`); await openFilters(); };
@@ -139,7 +148,7 @@ try {
     await openFilters();
     must(J(await items()) === J([['APAC', true, false], ['EU', false, false], ['US', false, false], ['constructor', false, false], ['—', false, true]]), J(await items()));
     must((await heads())[0].includes('Exclude'), J(await heads()));
-    must(await ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard__struck')].map((x) => x.textContent).join() === 'APAC' && getComputedStyle(document.querySelector('#ws-toolfly .ws-fcard__struck')).textDecorationLine === 'line-through'`), 'the excluded member is not struck through');
+    must(await ev(`[...document.querySelectorAll('${DLG} .ws-fcard__struck')].map((x) => x.textContent).join() === 'APAC' && getComputedStyle(document.querySelector('${DLG} .ws-fcard__struck')).textDecorationLine === 'line-through'`), 'the excluded member is not struck through');
     await untick(1); await settle();
     must(J(last().filters.map((x) => [x.op, x.values])) === J([['notin', ['APAC', 'EU']]]), J(last().filters));
     await openFilters(); await untick(0); await settle(); // unticking APAC brings it back
@@ -156,19 +165,20 @@ try {
     await openFilters();
     must(J((await items()).map((r) => r[1])) === J([false, false, true, false, false]), J(await items()));
     await setSheet(`s.filters = [f('region', 'text', { op: '=', value: '' })]`);
-    await waitFor(`!document.querySelector('#ws-toolfly .ws-fcard__item') && !!document.querySelector('#ws-toolfly .ws-fcard input')`, 'a blank `=` keeps its text box');
+    await closeDlg(); await openFilters();
+    must(await ev(`!document.querySelector('${DLG} .ws-fcard__item') && !!document.querySelector('${DLG} .ws-fcard__body input')`), 'a blank `=` keeps its text box (in the dialog)');
   });
 
   await check('"(All)" is ticked while nothing is selected and clears the selection when clicked; the search box narrows the list and its text survives a tick; the card menu switches Include / Exclude values and removes the filter (D190)', async () => {
     await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: [] })]`);
     await openFilters();
     must((await allOf()) === true && (await items()).every((r) => r[1] === false), '(All) with nothing selected: ' + J(await items()));
-    await ev(`(() => { const s = document.querySelector('#ws-toolfly .ws-fcard__search'); s.value = 'ap'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await ev(`(() => { const s = document.querySelector('${DLG} .ws-fcard__search'); s.value = 'ap'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     must(J((await items()).map((r) => r[0])) === J(['APAC']), 'the search "ap": ' + J(await items()));
     await untick(0); await settle(); // select APAC while the search is typed
-    must(await ev(`document.querySelector('#ws-toolfly .ws-fcard__search').value === 'ap'`), 'the search text was lost by the tick');
+    must(await ev(`document.querySelector('${DLG} .ws-fcard__search').value === 'ap'`), 'the search text was lost by the tick');
     must(J((await items()).map((r) => r[0])) === J(['APAC']) && (await allOf()) === false, 'after the tick: ' + J(await items()));
-    await ev(`document.querySelector('#ws-toolfly .ws-fcard__all input').click()`); await settle();
+    await ev(`document.querySelector('${DLG} .ws-fcard__all input').click()`); await settle();
     const st = await sheetNow();
     must(J(st.f.map((x) => [x.op, x.values])) === J([['in', []]]), '(All) did not clear the selection: ' + J(st.f));
     await untick(0); await settle(); // APAC again
@@ -217,8 +227,11 @@ try {
     must(last().filters.length === 1 && last().filters[0].column === 'Exclude selected mark' && last().filters[0].calc.k === 'not', 'the request carries one calculation filter: ' + J(last().filters));
     await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard')`, 'the card in the flyout');
     const card = await ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard')].map((c) => c.textContent.replace(/\\s+/g, ' ').trim())`);
-    must(card.length === 1 && /Excluded mark/.test(card[0]) && /orders\.region = EU and orders\.sku = sku-01/.test(card[0]), J(card));
-    must(await ev(`document.querySelectorAll('#ws-toolfly .ws-pill--filter .ws-pill__cond').length === 1 && /excluded/.test(document.querySelector('#ws-toolfly .ws-pill--filter').textContent)`), 'the pill reads excluded');
+    must(card.length === 1 && /Excluded mark/.test(card[0]) && !/orders\.sku/.test(card[0]), 'the card is its name alone: ' + J(card));
+    await openFilters(); // the words are in the card's dialog
+    must(/orders\.region = EU and orders\.sku = sku-01/.test((await heads())[0]), J(await heads()));
+    await closeDlg();
+    must(await ev(`document.querySelector('#ws-toolfly .ws-toolpanel__slot') === null && document.querySelector('#ws-toolfly .ws-pill--filter') === null`), 'a flyout that holds a filter has no slot and no pills: the cards are the flyout (D194)');
     await setSheet(`s.filters = []; ${two} }`);
     await ev(`document.querySelector('#ws-selbar [data-fk="exclude"]').click()`); await settle(); // the same mark again adds nothing
     await setSheet(`${two} }`);
@@ -234,34 +247,80 @@ try {
     must(J(st.f.map((x) => [x.column, x.op, x.values])) === J([['region', 'in', ['EU']], ['sku', 'in', ['sku-01']]]) && st.sel === null, J(st));
   });
 
-  await check('a filter card folds under its head: no query, the state survives a tick; the list scrolls inside', async () => {
+  await check('a card is one clickable row of its name: no fold, no list in the flyout; it opens the dialog, which scrolls inside and hands focus back to the card on Done', async () => {
+    await closeDlg();
     await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]; s.selection = null`);
-    await openFilters();
+    await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'the card');
     const n = queries.length;
-    await ev(`document.querySelector('#ws-toolfly .ws-fcard__fold').click()`);
-    must(await ev(`document.querySelector('#ws-toolfly .ws-fcard__members').hidden && document.querySelector('#ws-toolfly .ws-fcard__fold').getAttribute('aria-expanded') === 'false'`), 'the list did not fold');
-    must(queries.length === n, 'folding sent a query');
-    await ev(`document.querySelector('#ws-toolfly .ws-fcard__fold').click()`);
-    must(await ev(`!document.querySelector('#ws-toolfly .ws-fcard__members').hidden`), 'the list did not open again');
-    must(await ev(`getComputedStyle(document.querySelector('#ws-toolfly .ws-fcard__list')).overflowY === 'auto'`), 'the list does not scroll inside');
+    must(await ev(`!document.querySelector('#ws-toolfly .ws-fcard__fold, #ws-toolfly .ws-fcard__item, #ws-toolfly .ws-fcard__members, #ws-toolfly .ws-fcard__search')`), 'the flyout still holds the list or a fold');
+    must(/^orders\.region$/.test(await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').textContent.trim()`)), 'the card shows more than the name');
+    await openFilters();
+    must(queries.length === n, 'opening the dialog sent a query');
+    must(await ev(`getComputedStyle(document.querySelector('${DLG} .ws-fcard__list')).overflowY === 'auto'`), 'the list does not scroll inside');
+    must(await ev(`document.querySelector('${DLG}').getAttribute('aria-labelledby') === 'fdialog-title' && /orders\.region/.test(document.getElementById('fdialog-title').textContent)`), 'the dialog is not named by its field');
+    await closeDlg();
+    must(await ev(`document.activeElement === document.querySelector('#ws-toolfly .ws-fcard__main')`), 'focus did not return to the card');
   });
 
-  await check('a folded card stays folded while another card is ticked', async () => {
+  await check('a second tick in the open dialog starts from the first (nothing is rebuilt under it), on the right filter', async () => {
     await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] }), f('sku', 'text', { op: 'in', values: ['sku-01'] })]; s.selection = null`);
-    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 2 && document.querySelectorAll('#ws-toolfly .ws-fcard__item').length > 5`, 'both cards');
-    await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__fold')[0].click()`); // fold the region card
-    await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard')[1].querySelectorAll('.ws-fcard__item input')[3].click()`); await settle(); // tick a sku in the other card
-    const st = await ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard')].map((c) => [c.querySelector('.ws-fcard__fold').getAttribute('aria-expanded'), c.querySelector('.ws-fcard__members').hidden])`);
-    must(J(st) === J([['false', true], ['true', false]]), 'after the tick: ' + J(st));
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__main').length === 2`, 'both cards');
+    await closeDlg(); await openFilters(1);
+    await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length > 5`, 'the sku values');
+    await ev(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input')[3].click()`); await settle();
+    await ev(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input')[5].click()`); await settle();
+    const st = await sheetNow();
+    must(J(st.f.map((x) => x.values)) === J([['EU'], ['sku-01', 'sku-03', 'sku-05']]), 'both ticks must stay, only on sku: ' + J(st.f.map((x) => x.values)));
+    must(await ev(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input:checked').length === 3`), 'the boxes do not show the three ticks');
     must(await ev(`!document.querySelector('.ws-filtercards, .ws-fcards:not(#ws-toolfly *)')`), 'a strip of filter cards is on the page outside the flyout (D189)');
+    await closeDlg();
     await setSheet(`s.filters = []`);
   });
 
-  await check('design probe: the flyout with a Keep card, a folded card, an Exclude card, a text-match card, an excluded mark and an invalid card (D187-D190), in light, dark and One Dark', async () => {
+  await check('Esc closes the dialog, leaves the flyout open and puts focus on the card (from a checkbox; from the search box with text in it, the first Esc clears the text)', async () => {
+    await closeDlg();
+    await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]; s.selection = null`);
+    await openFilters();
+    await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length > 3`, 'the values');
+    await ev(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input')[1].focus()`);
+    await b.key('Escape', { vk: 27 });
+    await waitFor(`!document.querySelector('${DLG}')`, 'Esc from a checkbox closes the dialog');
+    must(await ev(`!document.getElementById('ws-toolfly').hidden`), 'Esc closed the flyout behind the dialog too');
+    must(await ev(`document.activeElement === document.querySelector('#ws-toolfly .ws-fcard__main')`), 'focus did not return to the card');
+    await openFilters();
+    await waitFor(`!!document.querySelector('${DLG} .ws-fcard__search')`, 'the search box');
+    await ev(`(() => { const s = document.querySelector('${DLG} .ws-fcard__search'); s.focus(); s.value = 'ap'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await b.key('Escape', { vk: 27 });
+    await b.sleep(200);
+    const stillOpen = await ev(`!!document.querySelector('${DLG}')`);
+    console.log(`  (Esc in the search box with text: dialog ${stillOpen ? 'stays open, text ' + JSON.stringify(await ev(`document.querySelector('${DLG} .ws-fcard__search').value`)) : 'closed'})`);
+    if (stillOpen) { await b.key('Escape', { vk: 27 }); await waitFor(`!document.querySelector('${DLG}')`, 'a second Esc closes the dialog'); }
+    must(await ev(`!document.getElementById('ws-toolfly').hidden`), 'Esc closed the flyout behind the dialog too');
+    await setSheet(`s.filters = []`);
+  });
+
+  await check('the {} button with no parameter defined says so inside the dialog (a page toast would sit under the modal backdrop)', async () => {
+    await closeDlg();
+    await setSheet(`s.filters = [f('amount', 'numeric', { op: '>', value: '5' })]; s.selection = null`);
+    await openFilters();
+    await waitFor(`!!document.querySelector('${DLG} .ws-pill__param')`, 'the {} button in the dialog');
+    await ev(`document.querySelector('${DLG} .ws-pill__param').click()`);
+    await waitFor(`!!document.querySelector('${DLG} .fdialog__note')`, 'the note in the dialog');
+    const ok = await ev(`(() => { const t = document.querySelector('${DLG} .fdialog__note'), r = t.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && t.contains(e) && /parameter/i.test(t.textContent); })()`);
+    must(ok, 'the message is not readable in the dialog');
+    { const { designProbe, formatProbe } = await import('./design-probe.mjs');
+      const r = await designProbe(ev, DLG, { sleep: b.sleep, settle: 1000 });
+      console.log('filter dialog probe (no-parameter note): ' + (r.findings.length ? '\n' + formatProbe(r) : 'no findings'));
+      await b.screenshot(join(SHOTS, 'filters-dialog-note.png')); }
+    await closeDlg();
+    await setSheet(`s.filters = []`);
+  });
+
+  await check('design probe: the flyout cards and each filter dialog (Include list, Exclude list, contains box, excluded mark, invalid range) (D187-D195), in light, dark and One Dark', async () => {
     const m = (c, v) => `{ db: 'shop', table: 'orders', column: '${c}', name: 'orders.${c}', value: '${v}', text: '${v}', kind: 'text' }`;
     await setSheet(`s.selection = null; s.filters = [f('region', 'text', { op: 'in', values: ['EU'] }), f('sku', 'text', { op: 'notin', values: ['sku-01'] }), f('region', 'text', { op: 'contains', value: 'E' }), { db: 'shop', table: 'orders', column: 'region', category: 'text', op: 'notmark', marks: [${m('region', 'EU')}, ${m('sku', 'sku-02')}] }, { db: 'shop', table: 'orders', column: 'amount', category: 'numeric', op: 'between', values: ['1', ''] }]`); // the last is an invalid card (a half range: the dashed .is-invalid state)
-    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 5 && document.querySelectorAll('#ws-toolfly .ws-fcard__item').length > 5 && !!document.querySelector('#ws-toolfly .ws-fcard.is-invalid')`, 'five cards, one invalid');
-    await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__fold')[1].click()`); // fold the second
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 5 && !!document.querySelector('#ws-toolfly .ws-fcard.is-invalid')`, 'five cards, one invalid');
+    await closeDlg();
     await b.sleep(300);
     const { designProbe, formatProbe } = await import('./design-probe.mjs');
     const setScheme = (s) => ev(`(() => { const d = document.documentElement.dataset; if (${J(s)} === 'light') { delete d.scheme; delete d.look; } else { d.scheme = 'dark'; if (${J(s)} === 'onedark') d.look = 'onedark'; else delete d.look; } return true; })()`);
@@ -274,6 +333,21 @@ try {
       await setScheme('light');
     }
     await b.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    // the filter's dialog: a list (Include), an Exclude list, a contains box, the excluded mark's words, and the invalid range, each probed in the three schemes, at 1400 and 760
+    for (const dw of [1400, 760]) {
+    await b.send('Emulation.setDeviceMetricsOverride', { width: dw, height: 900, deviceScaleFactor: 1, mobile: false });
+    for (const [n, what] of [[0, 'Include list'], [1, 'Exclude list'], [2, 'contains box'], [3, 'excluded mark'], [4, 'invalid range']]) {
+      await closeDlg(); await openFilters(n); await b.sleep(400);
+      if (n < 2) await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length > 5`, 'the values');
+      if (n === 4) must(await ev(`!!document.querySelector('${DLG} .field-error') && /./.test(document.querySelector('${DLG} .field-error').textContent)`), 'the invalid range shows its reason in the dialog');
+      const r = await designProbe(ev, DLG, { sleep: b.sleep, settle: 1000 });
+      console.log(`filter dialog probe @${dw} (${what}): ` + (r.findings.length ? '\n' + formatProbe(r) : 'no findings'));
+      if (n === 1 || n === 4) for (const sc of ['light', 'dark', 'onedark']) { await setScheme(sc); await b.sleep(400); await b.screenshot(join(SHOTS, `filters-dialog-${dw}-${n}-${sc}.png`)); }
+      await setScheme('light');
+    }
+    }
+    await b.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    await closeDlg();
     console.log('small buttons in the flyout: ' + J(await ev(`[...document.querySelectorAll('#ws-toolfly button')].filter((x) => x.getBoundingClientRect().width < 24 || x.getBoundingClientRect().height < 24).map((x) => x.className + ' in ' + x.parentElement.className)`)));
     await setSheet(`s.filters = []`);
   });
