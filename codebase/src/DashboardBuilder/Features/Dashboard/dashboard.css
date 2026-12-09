@@ -256,10 +256,10 @@
   display: flex; flex-direction: column; gap: var(--s2);
   padding: var(--s2); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r);
 }
-/* The flyout is a stack of sections: the title band, then the slot (pills, drop zone, Drop Field Here), then the editor's groups. Each section is full-bleed with 16 px
-   gutters, split from the one above by an edge-to-edge hairline; the title band is recessed (--surface-2) and stays put while a long editor scrolls. */
+/* The flyout is a stack of sections: the title band, then the slot (pills, drop zone, Drop Field Here), then the editor's groups. Each section is full-bleed with 8 px
+   padding (the editor's groups keep their own 16 px gutters; the filter tiles' names sit on the same 16 px edge as the title band), split from the one above by an edge-to-edge hairline; the title band is recessed (--surface-2) and stays put while a long editor scrolls. */
 .ws-toolfly .ws-toolpanel { padding: 0; gap: 0; border: 0; border-radius: 0; background: transparent; }
-.ws-toolfly .ws-toolpanel > :not(.ws-toolpanel__head) { padding: var(--s4); }
+.ws-toolfly .ws-toolpanel > :not(.ws-toolpanel__head) { padding: var(--s2); }
 .ws-toolfly .ws-toolpanel > * + * { border-top: 1px solid var(--line); }
 .ws-toolfly .ws-toolpanel > .ws-flyedit { padding: 0; }
 .ws-toolfly .ws-toolpanel > .ws-shelf__note { padding: var(--s2) var(--s4); background: var(--surface-2); }
@@ -274,14 +274,21 @@
    The grid's own block padding is 8px, not the section's 16px, so the tiles sit close to the title band and the panel's foot; 4px between tiles. */
 .ws-toolfly .ws-toolpanel > .ws-fcards { padding-block: var(--s2); }
 .ws-toolfly .ws-fcards { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0; row-gap: var(--s1); align-items: start; }
-.ws-toolfly .ws-fcard { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; row-gap: 0; width: auto; min-width: 0; max-width: none; margin: 0; padding: 0; border: 0; border-radius: var(--r); background: var(--surface-2); transition: background var(--dur-fast); }
-.ws-toolfly .ws-fcard:hover { background: var(--surface-3); }
+.ws-toolfly .ws-fcard { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; row-gap: 0; width: auto; min-width: 0; max-width: none; margin: 0; padding: 0; border: 0; position: relative; border-radius: var(--s1); background: var(--surface-2); transition: background var(--dur-fast) var(--ease); } /* design-lint-ignore: the filter tiles are 4px-cornered by request (the one place --r is not used); the button inside follows */
+.ws-toolfly .ws-fcard:hover { background: var(--surface-3); cursor: pointer; }
+/* One whole: the name button's hit area is stretched over the entire tile (its ::after fills the card, which is the positioned box), so a click anywhere on the tile opens the dialog, hover and the focus ring belong to the tile, and the ⋯ rides above it (z-index) as the one separate control. */
+.ws-toolfly .ws-fcard__main::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.ws-toolfly .ws-fcard:has(> .ws-fcard__main:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ws-toolfly .ws-fcard > * { min-width: 0; }
-.ws-toolfly .ws-fcard__main { grid-column: 1; display: flex; align-items: center; gap: var(--s1); min-height: var(--s6); padding: 0 var(--s2); border: 0; border-radius: var(--r); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-.ws-toolfly .ws-fcard__main:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.ws-toolfly .ws-fcard__tools { grid-column: 2; justify-self: end; padding-right: var(--s1); }
+.ws-toolfly .ws-fcard__main { grid-column: 1; display: flex; align-items: center; gap: var(--s1); min-height: var(--s6); padding: 0 var(--s2); border: 0; border-radius: var(--s1); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.ws-toolfly .ws-fcard__main:focus-visible { outline: 0; } /* the ring is drawn on the whole tile (above) */
+.ws-toolfly .ws-fcard__tools { grid-column: 2; justify-self: end; position: relative; z-index: 1; } /* flush with the tile's right edge: the ⋯ button's own box ends where the tile does */
 .ws-fcard__tools .iconbtn { min-width: var(--s6); min-height: var(--s6); } /* the ⋯ menu is a 24px target */
-.ws-toolfly .ws-fcard__tools .iconbtn:hover { background: var(--surface); } /* the tile is already --surface-3 under the pointer: the ⋯ lifts to --surface so its own hover still shows */
+.ws-toolfly .ws-fcard__tools .iconbtn { color: var(--ink); } /* the ⋯ is --ink, the page's highest-contrast text colour (near-white in the dark looks), and its dots are drawn heavier (3 in the 20-unit box, 2.4px at 16px) so they read on the tile */
+.ws-toolfly .ws-fcard__menu .icon { stroke-width: 3; }
+.ws-toolfly .ws-fcard__menu { border-radius: var(--s1); } /* design-lint-ignore: concentric with the 4px tile corner it is flush against */
+.ws-toolfly .ws-fcard__menu:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; } /* the ring stays inside the tile: nothing pokes past its right edge */
+.ws-toolfly .ws-fcard__menu { --lift: var(--surface); --lift-active: var(--surface); --lift-edge: var(--ink-3); } /* the tile is --surface-3 whenever the pointer is on the ⋯, and the app's own lift (buttons.css, !important) is 12% ink over --surface in the dark looks: the same grey, so the button dissolved into the tile. The ⋯ lifts to --surface instead (a dark socket on the dark tile, white on the light one) with an --ink-3 edge in every scheme, so its hover reads by shape as well as fill */
 .ws-toolfly .ws-fcard__warn { grid-column: 1 / -1; padding: 0 var(--s2) var(--s1); }
 .ws-toolfly .ws-fcard.is-invalid { outline: 1px dashed var(--danger-line); outline-offset: -1px; } /* not applied: a dashed edge over the tile, the icon beside the name and the reason in the tooltip */
 /* Every Marks flyout's controls (colour-flyout-model.js, marks-flyout-model.js): the sections split by a hairline, no visible group labels (each carries an aria-label). */
