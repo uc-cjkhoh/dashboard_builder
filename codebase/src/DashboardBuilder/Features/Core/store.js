@@ -261,6 +261,7 @@ export const defaultMarks = () => ({ size: null, label: null, detail: [], toolti
 //  lineMarkers:  "selected" | "all" | "none" — Format → Line markers; absent = automatic (dots by line length); kept off the defaults so older files round-trip unchanged (Dashboard/line-marker-model.js)
 //  showTooltips: false — Format → Show tooltips off (absent = on); tooltipButtons: true — Keep only / Exclude / View data in the tooltip (absent = off);
 //                tooltipMode: "hover" — those buttons in every hover tooltip (absent = Responsive: a click pins the tooltip). Kept off the defaults so older files round-trip unchanged (Dashboard/tooltip-behaviour-model.js)
+//  yAxisWidth:   whole px 24–320 — the left value axis's label strip, dragged on a vertical bar / stacked / line / area / combo; absent = automatic (as wide as the widest label); kept off the defaults so older files round-trip unchanged (Dashboard/axis-width-model.js)
 //  ganttLength:  "length" | "end" — a Gantt's second measure (absent = length; kept off the defaults so older files round-trip unchanged)
 //  target:       null | number — a KPI scorecard's goal; downIsGood: a fall shows as good
 //  conditional:  { [measureKey]: { mode, scale, mid, rules, totals? } } — Table / Text cell formatting (totals: true = Include totals)

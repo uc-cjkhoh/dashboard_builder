@@ -75,7 +75,7 @@ Related items share one edge, measured on what the eye sees (glyphs and text), n
 - **Resizable:** a right-edge handle (`.sidebar__resizer`, `Shell/sidebar.js`) drags `--sidebar-w`
   (**330px** by default; it shows in full only on the connected Data Source tab, the other tabs use the rail) between a minimum and **30% of the viewport**. The shared `.resizer` shows its 2px `--accent` line on
   hover, focus, or while that handle is dragged (`.resizer.is-active`, set by `Core/resizer.js`) — never
-  from `body.is-resizing` alone, which the data preview's column grips also set.
+  from `body.is-resizing` alone, which the data preview's column grips also set. The chart's Y-axis handle (`.ws-axis-resizer`, [D193](../../decisions/decisions-chart-polish.md#d193--the-y-axiss-width-is-dragged-on-the-chart)) is the same strip on the plot's left edge: invisible until hover / focus / drag, hidden in print.
 - **Collapsible:** the toggle at the right of the brand row (`#sidebar-toggle`, `sidebar` icon) collapses
   the sidebar to a **rail `--topbar-h` wide** holding only that button (`.app.is-sidebar-collapsed`).
   - The Connection/Schema body (`#sidebar-body`) and the resizer get `hidden`.

@@ -46,6 +46,7 @@ import { cleanSize, savedSize, cleanRange, savedRange } from "../Board/board-siz
 import { cleanGroupSlot, cleanGroupCollapsed } from "../Tabs/tab-groups-model.js";
 import { cleanSteps, savedSteps } from "../Story/story-model.js";
 import { CALC_AGGS } from "../Calc/calc-pill.js";
+import { cleanAxisWidth } from "../Dashboard/axis-width-model.js";
 import {
   CHART_TYPE_IDS, CATEGORIES, FILTER_OPS, NUMBER_FORMATS, DATE_FORMATS, LEGENDS, TOP_N, MAX_DECIMALS, DATE_BUCKETS, LINE_STYLES, HEATMAP_SHAPES, GANTT_LENGTHS, SECONDARY_TYPES, MARK_BORDER_COLOURS, MARKER_SHAPES, MAX_TARGET_MEASURE, TABLE_ALIGNS, BACKGROUNDS, TABLE_DENSITIES, TABLE_SHADES, FONTS,
   PERIOD_PRESETS, PERIOD_COMPARES, DATE_PARTS, DATE_LABELS, TABLE_CALCS, CALC_ALONG, FIT_MODES, REF_KINDS, TRENDS, FORECASTS, CF_MODES, CF_SCALES, CF_OPS, CF_TONES, CF_MAX_RULES, CF_MAX_MEASURES,
@@ -110,6 +111,7 @@ export function serializeWorkbook({ entities, relationships, tabs, active, theme
 
 function savedSheet(sheet) {
   const copy = structuredClone(sheet);
+  copy.selection = null; // the click selection is a transient highlight (D192): never written, so a file never carries the marks someone had selected
   if (copy.pages) { delete copy.pages.members; delete copy.pages.loadError; delete copy.pages.more; } // re-fetched from the bounded distinct query
   return copy;
 }
@@ -720,6 +722,8 @@ function cleanFormat(f0, where, issues) {
     if (markOpacityError(f.markOpacity) === null) out.markOpacity = f.markOpacity;
     else issues.push(`${w}: opacity "${f.markOpacity}" — reset to 100 %.`);
   }
+  { const r = cleanAxisWidth(f.yAxisWidth); // dragged Y-axis width (D193): absent = automatic, stays off defaultFormat so a sheet round-trips unchanged; a bad value is reset (never clamped)
+    if (r.issue) issues.push(`${w}: ${r.issue} — reset to automatic.`); else if (r.value !== undefined) out.yAxisWidth = r.value; }
   if (f.labelOverlap !== undefined && f.labelOverlap !== null) { // Label flyout → Allow labels to overlap: absent or off (the default, D178) stays off defaultFormat; only on is kept (a file from before D178 stored only off: that is now the default)
     if (labelOverlapError(f.labelOverlap) === null) { if (f.labelOverlap === true) out.labelOverlap = true; }
     else issues.push(`${w}: allow labels to overlap "${f.labelOverlap}" — reset to off.`);

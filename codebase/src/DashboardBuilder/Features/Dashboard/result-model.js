@@ -1,4 +1,5 @@
 import { roleOf } from "./show-me-rules.js";
+import { selectionLabel } from "./selection-model.js";
 import { marksOf, isDisaggregated, planDims, planMeasures, drillActiveDim, colorMode, colourDimsOf, isSizeDimension, sizeKeyIndex } from "./sheet-plan.js";
 import { memberText, memberRaw } from "./colour-fields-model.js";
 import { isCalcPill, sameCalcPill } from "../Calc/calc-pill.js";
@@ -106,7 +107,7 @@ export function statusText(s, result) {
     parts.push(`${n(tuples(0, rd))} × ${n(tuples(rd, cd))} table`);
   const nMeasures = result.measures.length - ((s.chartType === "table" || s.chartType === "text") && planMeasures(s).some((e) => e.role === "size") ? 1 : 0); // a Table / Text Size measure sets the text size: it is not a column
   parts.push(`${nMeasures} measure${nMeasures === 1 ? "" : "s"}`);
-  if (s.selection) parts.push(`Selected: ${s.selection.label}`);
+  if (s.selection) parts.push(`Selected: ${selectionLabel(s.selection)}`);
   return parts.join(" · ");
 }
 

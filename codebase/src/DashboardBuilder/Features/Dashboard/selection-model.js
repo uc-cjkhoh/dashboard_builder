@@ -1,10 +1,11 @@
 // The editor's click selection — pure, DOM-free (tests/js/selection-model.test.mjs). A click on a mark selects it; the mark can hold several dimension values
-// (Region and Quarter on one axis), and the selection card lists every one, then offers ONE Keep only / Exclude for the mark as a whole. Choosing one does not keep
-// the selection: it becomes ordinary saved filters (filter-members.js `selectionFilters`, D188) and the selection is cleared, so the card goes and nothing reopens it.
-// The selection is therefore only ever a highlight with its card: transient, held on the sheet, never restored from a workbook.
-//   selection = { db, table, column, value, label, marks: [{ db, table, column, name, value, text, kind }], at: { x, y } | null }
-// `db / table / column / value` stay the primary mark's own (the dashboard's cross-filter and View data read them); `marks` holds every key of the mark, the
-// primary first; `kind` ("text" | "number" | "boolean" | null) is how a value reads; `at` is where the click happened (the card sits there; never saved).
+// (Region and Quarter on one axis). A Ctrl / Cmd / Shift click adds another mark (D192), so a selection is a list of marks. The docked selection bar names them and
+// offers Keep only / Exclude for the marks as a whole. Choosing one does not keep the selection: it becomes ordinary saved filters (filter-members.js `selectionFilters`,
+// D188) and the selection is cleared. The selection is therefore only ever a highlight with its bar: transient, held on the sheet, never restored from a workbook.
+//   selection = { db, table, column, value, label, marks: [{ db, table, column, name, value, text, kind }], at: { x, y } | null, also?: [selection …] }
+// `db / table / column / value` stay the FIRST mark's own (the dashboard's cross-filter and View data read them); `marks` holds every key of that mark, the
+// primary first; `kind` ("text" | "number" | "boolean" | null) is how a value reads; `at` is where the click happened (no longer used for placement; never saved).
+// `also` holds the other marks of a multi-mark selection, each a plain single-mark selection with the SAME key columns (`selectionList` reads both together).
 
 /** Most keys of one mark a selection holds: the server allows 20 filters per query (8 own + 4 shared + 1 date range + these; a drill path never rides with a selection), so six keeps it within. */
 export const SELECTION_KEYS_MAX = 6;
@@ -39,4 +40,76 @@ export const excludable = (sel) => { const marks = selectionMarks(sel); return m
 export function sameMarks(a, b) {
   const x = selectionMarks(a), y = selectionMarks(b);
   return x.length === y.length && x.every((m, i) => m.table === y[i].table && m.column === y[i].column && String(m.value) === String(y[i].value));
+}
+
+
+// --- a selection of several marks (D192) ----------------------------------------------------------------------------------------------------------------------
+
+/** Most marks one selection holds. Keep only folds them into member lists (the server takes 500 values per `in`); Exclude adds one filter per multi-key mark against the 8 own filters, and says so when it is over. */
+export const SELECTION_MARKS_MAX = 24;
+
+/** Every mark of a selection as a plain single-mark selection, the first leading; [] for none. */
+export const selectionList = (sel) => (sel ? [sel, ...(Array.isArray(sel.also) ? sel.also : [])] : []);
+
+const keyId = (m) => `${m.db}\u0000${m.table}\u0000${m.column}`;
+const keyIds = (sel) => selectionMarks(sel).map(keyId).sort().join("|");
+/** Marks can be selected together only when they hold the same key columns (a legend member holds one key and a bar two: they replace each other). */
+const sharesKeys = (a, b) => keyIds(a) === keyIds(b);
+const plain = (sel) => { const { also, ...rest } = sel; return rest; };
+const fromList = (list) => (list.length ? (list.length === 1 ? list[0] : { ...list[0], also: list.slice(1) }) : null);
+
+/**
+ * What a Ctrl / Cmd / Shift click on `mark` (a plain single-mark selection) does to `sel`: adds the mark, or removes it when it is already in. A mark that holds other key columns than the
+ * selection's (or a selection with no marks, such as a legend member) replaces it instead. Returns `{ selection, added }`, `selection` null when the last mark goes; `full: true` when the cap stopped an add.
+ */
+export function toggleMark(sel, mark) {
+  const m = plain(mark), list = selectionList(sel).map(plain);
+  if (!list.length || !sharesKeys(list[0], m) || !Array.isArray(list[0].marks) || !list[0].marks.length) return { selection: m, added: true };
+  const at = list.findIndex((x) => sameMarks(x, m));
+  if (at >= 0) { list.splice(at, 1); return { selection: fromList(list), added: false }; }
+  if (list.length >= SELECTION_MARKS_MAX) return { selection: sel, added: false, full: true };
+  return { selection: fromList([...list, m]), added: true };
+}
+
+/** Whether a plain click on `mark` leaves the selection as it is (it is the one mark selected) — the click that clears it. */
+export const isOnlyMark = (sel, mark) => selectionList(sel).length === 1 && sameMarks(sel, mark);
+
+/** The words for a selection, per key column: "region = EU, US · channel = app" (one mark: its own label, "region = EU, channel = app"). */
+export function selectionLabel(sel) {
+  const list = selectionList(sel);
+  if (!sel) return "";
+  if (list.length <= 1) { // one mark reads as several do: the short column names ("region = EU, channel = app"), never "orders.region"
+    const ms = Array.isArray(sel.marks) && sel.marks.length ? sel.marks : null;
+    return ms ? ms.map((k) => { const name = shortName(k, ms); return name ? `${name} = ${k.text}` : k.text; }).join(", ") : sel.label ?? "";
+  }
+  const first = selectionMarks(list[0]);
+  return first.map((k, i) => {
+    const texts = [...new Set(list.map((x) => { const ms = selectionMarks(x); return (ms.find((m) => keyId(m) === keyId(k)) ?? ms[i])?.text; }).filter((t) => t != null))];
+    const name = shortName(k, first);
+    return name ? `${name} = ${texts.join(", ")}` : texts.join(", ");
+  }).join(" · ");
+}
+
+/** The bar's line: how many marks and which values. */
+export function selectionSummary(sel) {
+  const n = selectionList(sel).length;
+  return { count: n, text: selectionLabel(sel), title: n === 1 ? "1 mark" : `${n} marks` };
+}
+
+/**
+ * Whether Keep only is exact for the selected marks, as a sentence when it is not (null when it is). One mark, or marks in one key column, are a plain member list. Marks in several key columns
+ * become one list per column, which keeps every COMBINATION of those values: it is exact only when the marks are all of those combinations (both regions in both channels), else it would keep
+ * marks that were not selected (a filter can't say "EU and app, or US and web"). Exclude has no such limit: it is one filter per mark.
+ */
+export function keepProblem(sel) {
+  const list = selectionList(sel);
+  if (list.length <= 1) return null;
+  const rows = list.map((x) => selectionMarks(x));
+  const ids = rows[0].map(keyId);
+  if (ids.length <= 1) return null;
+  const cols = ids.map((id) => new Set(rows.map((r) => String(r.find((m) => keyId(m) === id)?.value))));
+  const combos = new Set(rows.map((r) => ids.map((id) => String(r.find((m) => keyId(m) === id)?.value)).join("\u0001")));
+  const grid = cols.reduce((n, c) => n * c.size, 1);
+  if (combos.size === grid) return null;
+  return `Keep only needs the marks to cover every combination of their values (${cols.map((c) => c.size).join(" × ")} = ${grid} marks here, ${combos.size} selected). Select the missing marks, or use Exclude.`;
 }

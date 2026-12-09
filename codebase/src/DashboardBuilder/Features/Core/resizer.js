@@ -19,8 +19,10 @@ export function clampWidth(px, min, max) {
  * @param opts.apply      (px) → sets the width (e.g. a CSS variable)
  * @param opts.active     () → false to skip the window-resize re-clamp (e.g. sidebar collapsed)
  * @param opts.storageKey optional localStorage key to remember the width in this browser
+ * @param opts.onCommit   optional (px, "pointer" | "key") → called once a drag that moved ends, or an arrow key moved it (not on every pointer move, never for a plain click)
+ * @param opts.signal     optional AbortSignal that removes the window listener
  */
-export function wireResizer(handle, { min, max, origin, current, apply, active = () => true, storageKey = null }) {
+export function wireResizer(handle, { min, max, origin, current, apply, active = () => true, storageKey = null, onCommit = null, signal = undefined }) {
   const set = (px) => {
     const w = clampWidth(px, min, max());
     apply(w);
@@ -45,8 +47,8 @@ export function wireResizer(handle, { min, max, origin, current, apply, active =
     handle.setPointerCapture(event.pointerId);
     handle.classList.add("is-active");
     document.body.classList.add("is-resizing");
-    let last = current();
-    const move = (e) => { last = set(e.clientX - origin()); };
+    let last = current(), moved = false;
+    const move = (e) => { moved = true; last = set(e.clientX - origin()); };
     const up = () => {
       document.body.classList.remove("is-resizing");
       handle.classList.remove("is-active");
@@ -54,7 +56,9 @@ export function wireResizer(handle, { min, max, origin, current, apply, active =
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
+      if (!moved) return; // a click (or the first half of a double-click) changes nothing: nothing to remember or save
       remember(last);
+      onCommit?.(last, "pointer");
     };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);
@@ -65,9 +69,12 @@ export function wireResizer(handle, { min, max, origin, current, apply, active =
     const step = event.key === "ArrowLeft" ? -16 : event.key === "ArrowRight" ? 16 : 0;
     if (!step) return;
     event.preventDefault();
-    remember(set(current() + step));
+    const w = set(current() + step);
+    remember(w);
+    onCommit?.(w, "key");
   });
 
-  // Keep within bounds if the window shrinks (skipped while the element isn't displayed or is inactive).
-  window.addEventListener("resize", () => { const w = current(); if (w && active()) set(w); });
+  // Keep within bounds if the window shrinks (skipped while the element isn't displayed or is inactive). `signal` removes it
+  // for a handle that is rebuilt on every draw (the chart's Y-axis handle).
+  window.addEventListener("resize", () => { const w = current(); if (w && active()) set(w); }, signal ? { signal } : undefined);
 }

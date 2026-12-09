@@ -36,7 +36,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -274,7 +275,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -512,7 +514,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -660,7 +663,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -808,7 +812,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "time",
@@ -1001,7 +1006,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "time",
@@ -1194,7 +1200,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -1387,7 +1394,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -1580,7 +1588,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -1730,7 +1739,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -1882,7 +1892,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -2141,7 +2152,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -2398,7 +2410,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -2636,7 +2649,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -2874,7 +2888,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",
@@ -3071,7 +3086,8 @@
     "textStyle": {
      "color": "#1c1719",
      "fontFamily": "system-ui, sans-serif"
-    }
+    },
+    "className": "hcard hcard--chart"
    },
    "xAxis": {
     "type": "value",

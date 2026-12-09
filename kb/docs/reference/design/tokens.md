@@ -66,10 +66,11 @@ first layer of a multi-layer `background` shorthand; the whole declaration would
 | `--glass-ctl-hover` | `#ffffff` | `rgb(58 60 64 / .96)` | its hover fill — brighter than `--glass-ctl` in both schemes; in light the hover edge `--lift-edge` (`buttons.css`) keeps solid white visible on near-white glass |
 | `--ctl-edge` | `#8f8487` | `#7d7377` | outline of a control on glass — ≥ 3:1 against the panel and the control fill (WCAG 1.4.11) |
 
-**Where glass is allowed — only where nothing but the wash is beneath it:**
+**Where glass is allowed — where nothing but the wash is beneath it, plus the hover cards, whose text sits on a plate:**
 
 - **Allowed:** the sidebar, the tab bar (`.canvas__bar`) and the worksheet header (`.ws-shelves`).
-- **Never:** menus, popovers (Export, the context popup), toasts or dialogs. They float over content,
+- **Hover cards (the one exception, [D191](../../decisions/decisions-design.md#d191--hover-cards-wear-the-traffic-health-cards-liquid-glass-a-slab-with-a-plate-under-the-text)):** the chart's mark tooltip (`.hcard`) is a glass slab with a plate set into it that every piece of text sits on, so nothing behind can read through the text. Tokens `--lg-rimw` 8px, `--lg-rim`, `--lg-inner`, `--lg-hi`, `--lg-shade`, `--lg-blur`, `--lg-shadow` (`core.css`, dark values in the dark block); with no `backdrop-filter`, under `prefers-reduced-transparency` or `prefers-contrast: more` they go solid.
+- **Never (everything else):** menus, popovers (Export, the context popup), toasts or dialogs. They float over content,
   and blurred text behind would read through the text on top.
 - The tint stays ≥ 70 % so text on glass keeps AA contrast whatever the wash does beneath it.
 - Without `backdrop-filter`, or under `prefers-reduced-transparency: reduce`, `--glass` becomes the
@@ -261,6 +262,7 @@ Font stacks beyond `--font`, all system fonts with a generic fallback and nothin
   - `--elev-2`: other cards at rest.
   - `--elev-8`: hovered cards.
   - `--elev-16`: menus, popovers, toast and the card being dragged.
+  - `--lg-shadow`: the hover cards (the mark tooltip, [D191](../../decisions/decisions-design.md#d191--hover-cards-wear-the-traffic-health-cards-liquid-glass-a-slab-with-a-plate-under-the-text)): a centred glow, not a drop.
   - `--elev-28`: dialogs and the Marks flyout (`.ws-toolfly`).
 - **Glass:** see [Glass](#glass) — chrome only.
 - **Focus:** no outline or border highlight on `:focus-visible` anywhere (`Core/buttons.css` forces it off). Keyboard focus is a

@@ -25,6 +25,8 @@ import { labelMask, labelPositionSymbol, withLabelOverlap, uprightBarLabel } fro
 import { sizeT, slotShare, withElementSize } from "./element-size-model.js";
 import { applyMarkOpacity, markOpacityOf, withAlpha, OPACITY_TYPES, ANALYTICS_ID } from "./mark-opacity-model.js";
 import { dateFitMode } from "./date-labels.js";
+import { AXIS_WIDTH, hasAxisWidth, drawnAxisWidth, maxAxisWidth, labelCap } from "./axis-width-model.js"; // the dragged Y-axis width (D193)
+import { wireResizer } from "../Core/resizer.js";
 import { histogramLabel } from "./chart-polish.js";
 import { axisLabelPlan, shortDateLabels } from "./date-axis.js";
 import { applyNestOption, drawNestRows, AUTO_TITLE_ROOM } from "./category-nest-view.js"; // two or more category dimensions: outer values in their own header rows
@@ -120,6 +122,7 @@ export function resolvedColourScale(container) { return stateOf(container).color
 export function renderChart(container, spec) {
   disposeChart(container);
   const st = stateOf(container);
+  const refocusAxis = st.refocusAxis === true; st.refocusAxis = false; // read once: only the redraw that follows a key press hands the focus back to the handle
   st.font = spec.format?.font;
   st.colorSteps = spec.format?.colorSteps ?? 0;
   st.colorScale = effectiveScale(spec.format?.colorScale, colourValuesOf(spec)); // Automatic resolves here, once, against the values the scale reads: nothing below sees "auto"
@@ -168,6 +171,40 @@ export function renderChart(container, spec) {
   { const x0 = [].concat(option.xAxis ?? [])[0]; st.titleGrow = x0?.type === "category" && x0.name && !fit.nest ? Math.max(0, (x0.nameGap ?? X_TITLE_GAP) - X_TITLE_GAP) : 0; } // what the X title was moved down by for upright labels
   st.lastOption = option;
   instance.setOption({ ...option, ...motionOption(st.animateNext && !onCanvas) });
+
+  // Y-axis width (D193): a saved width is drawn wherever the chart is (board, story, export); the editor also gets the drag handle.
+  const axisOn = spec.type !== "multiples" && hasAxisWidth(spec.type, spec.orientation);
+  const gutterLeft = axisOn ? Number(option.grid?.left) || 0 : 0; // the plot's offset before the label strip (6, plus the legend's 96 on the left)
+  let axisHandle = null, axisNow = 0;
+  const placeAxisHandle = () => {
+    if (!axisHandle || st.instance !== instance) return;
+    const r = gridRect(instance);
+    axisHandle.style.left = `${Math.round(r.x - 3)}px`; axisHandle.style.top = `${Math.round(r.y)}px`; axisHandle.style.height = `${Math.round(r.height)}px`; // the 6px strip centred on the plot's left edge
+  };
+  const applyAxisWidth = (w) => { if (st.instance === instance) { axisNow = w; setAxisGutter(instance, option, gutterLeft, w); placeAxisHandle(); } };
+  if (axisOn) {
+    const saved = drawnAxisWidth(spec.format, paneWidth());
+    if (saved !== null) applyAxisWidth(saved);
+    if (typeof spec.onAxisWidth === "function") {
+      const h = axisHandle = document.createElement("div");
+      h.className = "resizer ws-axis-resizer"; h.tabIndex = 0;
+      h.setAttribute("role", "separator"); h.setAttribute("aria-orientation", "vertical"); h.setAttribute("aria-label", "Y-axis width");
+      host.append(h);
+      axisNow = saved ?? Math.round(gridRect(instance).x - gutterLeft);
+      const axisDrawn = axisNow; // what the chart shows now: a drag that ends there (or a key at the limit) changes nothing, so saves nothing
+      st.axisAbort = new AbortController();
+      wireResizer(h, {
+        min: AXIS_WIDTH.min, max: () => maxAxisWidth(paneWidth()), origin: () => host.getBoundingClientRect().left + gutterLeft,
+        current: () => axisNow, apply: applyAxisWidth, signal: st.axisAbort.signal,
+        active: () => false, // the ResizeObserver below re-fits a saved width; an automatic one must stay automatic when the window resizes
+        onCommit: (w, via) => { if (w === axisDrawn) return; if (via === "key") st.refocusAxis = true; spec.onAxisWidth(w); }, // saved once, not on every pointer move; a key press redraws, so the new handle takes the focus back
+      });
+      h.setAttribute("aria-valuenow", String(axisNow)); h.setAttribute("aria-valuemin", String(AXIS_WIDTH.min)); h.setAttribute("aria-valuemax", String(maxAxisWidth(paneWidth())));
+      h.addEventListener("dblclick", () => { if (saved !== null) spec.onAxisWidth(null); }); // back to automatic
+      placeAxisHandle();
+      if (refocusAxis) h.focus({ preventScroll: true });
+    }
+  }
   if (fit.nest) drawNestRows(instance, fit.nest, nestTk, option.grid.bottom);
 
   // Click-to-filter: forward mark clicks to the caller, which maps dataIndex → a dimension value.
@@ -216,10 +253,25 @@ export function renderChart(container, spec) {
       const d = dateAxisLabels(option, spec, paneWidth(), paneHeight());
       if (d) instance.setOption({ [d.key]: [{ axisLabel: d.axisLabel }] });
     }
+    if (axisOn) { const w = drawnAxisWidth(spec.format, paneWidth()); if (w !== null && !axisHandle?.classList.contains("is-active")) applyAxisWidth(w); else placeAxisHandle(); } // the pane's size changed the labels (or the cap on the width)
     if (fit.nest) drawNestRows(instance, fit.nest, nestTk, option.grid.bottom); // after the labels settled: the plot's edges may have moved
   });
   st.resizeObserver.observe(host);
   return instance;
+}
+
+const gridRect = (instance) => instance.getModel().getComponent("grid", 0).coordinateSystem.getRect();
+
+// Make the left value axis's label strip `width` px (D193). ECharts' containLabel sizes it to the widest label — so a width below that
+// caps the labels (they truncate with an ellipsis), and one above it pushes the plot right by the difference. Measured after the cap
+// (the cap is a ceiling: the text may be shorter), then the grid's left offset takes up the slack. `option` is updated too (export reads it).
+function setAxisGutter(instance, option, left0, width) {
+  const cap = { width: labelCap(width), overflow: "truncate" };
+  instance.setOption({ grid: { left: left0 }, yAxis: [{ axisLabel: cap }] });
+  const left = Math.max(0, left0 + (left0 + width - gridRect(instance).x));
+  if (left !== left0) instance.setOption({ grid: { left } });
+  option.grid = { ...option.grid, left };
+  option.yAxis = [].concat(option.yAxis).map((a, i) => (i === 0 ? { ...a, axisLabel: { ...a.axisLabel, ...cap } } : a));
 }
 
 // Past FIT.maxSlots categories an axis gets a slider (and wheel/drag inside the plot) showing a window
@@ -500,6 +552,7 @@ export function disposeChart(container) {
   if (!st) return;
   if (st.resizeObserver) { st.resizeObserver.disconnect(); st.resizeObserver = null; }
   if (st.undoTooltip) { st.undoTooltip(); st.undoTooltip = null; }
+  if (st.axisAbort) { st.axisAbort.abort(); st.axisAbort = null; } // the Y-axis handle's window listener
   if (st.instance) { st.instance.dispose(); st.instance = null; }
   st.lastOption = null; st.onCanvas = false;
 }
@@ -679,8 +732,7 @@ export function buildCartesian({ type, categories, categoryNames, valueName, pan
     tooltip: {
       trigger: "axis",
       axisPointer: { type: type === "line" || type === "area" ? "line" : "shadow", lineStyle: { color: c.axis } },
-      backgroundColor: c.surface, borderColor: c.grid, borderWidth: 1,
-      textStyle: { color: c.ink, fontFamily: c.font },
+      ...tipBox(c),
       formatter: (p) => {
         const arr = (Array.isArray(p) ? p : [p]).filter((d) => !String(d.seriesId ?? "").startsWith(WIDTH_ID)); // the line-thickness overlay is not a series to list
         const val = (d) => (Array.isArray(d.value) ? d.value[horizontal ? 0 : 1] : d.value); // a variable-width bar's value is [position, value, size]
@@ -850,8 +902,7 @@ function buildPie({ type, categories, series, format = {}, pointLabels, tooltipE
     ...(byValue?.legend ?? {}),
     tooltip: {
       trigger: "item",
-      backgroundColor: c.surface, borderColor: c.grid, borderWidth: 1,
-      textStyle: { color: c.ink, fontFamily: c.font },
+      ...tipBox(c),
       formatter: (p) => tooltipText
         ? customTip(tooltipText, tooltipFields, tooltipStyle, tooltipFormats, fmtVal, format, p.dataIndex, { [String(series[0].name)]: p.value, Percent: `${p.percent}%` })
         :
@@ -910,8 +961,7 @@ function buildScatter({ categories, series, format = {}, sizes, sizeName, sizeMe
     ...(sizeNote ?? {}),
     tooltip: {
       trigger: "item",
-      backgroundColor: c.surface, borderColor: c.grid, borderWidth: 1,
-      textStyle: { color: c.ink, fontFamily: c.font },
+      ...tipBox(c),
       formatter: (p) => tooltipText
         ? customTip(tooltipText, tooltipFields, tooltipStyle, tooltipFormats, fmtVal, format, p.dataIndex, { [xName]: p.value[0], [yName]: p.value[1],
           ...(sizeDim >= 0 ? { [sizeName || "size"]: p.data?.sizeMember ?? p.value[sizeDim] } : {}),
@@ -995,8 +1045,7 @@ function buildScatterShapes({ groups, symbol, xName, yName, hasSize, sizeName, s
       top: 24 + (show && pos === "top" ? 18 : 0) + (sizeNote ? 24 : 0), bottom: 6 + 24 + (show && pos === "bottom" ? 22 : 0), containLabel: true,
     },
     tooltip: {
-      trigger: "item", backgroundColor: c.surface, borderColor: c.grid, borderWidth: 1,
-      textStyle: { color: c.ink, fontFamily: c.font },
+      trigger: "item", ...tipBox(c),
       formatter: (p) =>
         `<span style="color:${c.muted}">${escapeHtml(String(p.seriesName))}${p.data && p.data.name ? " · " + escapeHtml(String(p.data.name)) : ""}</span><br>` +
         `<b>${escapeHtml(xName)}:</b> ${fmtVal(p.value[0])}<br><b>${escapeHtml(yName)}:</b> ${fmtVal(p.value[1])}` +
@@ -1056,8 +1105,7 @@ function buildHeatmap({ xCats, yCats, cells, format = {} }) {
     textStyle: { fontFamily: c.font, color: c.label },
     tooltip: {
       position: "top",
-      backgroundColor: c.surface, borderColor: c.grid, borderWidth: 1,
-      textStyle: { color: c.ink, fontFamily: c.font },
+      ...tipBox(c),
       formatter: (p) =>
         `<span style="color:${c.muted}">${escapeHtml(String(xCats[p.value[0]] ?? ""))} · ${escapeHtml(String(yCats[p.value[1]] ?? ""))}</span><br>` +
         `<b>${fmtVal(p.value[2])}</b>`,
@@ -1127,8 +1175,7 @@ function buildTreemap({ tree, sizeName, colourName, shelfName, format = {} }) {
     ...(byValue?.legend ?? {}),
     ...(sizeNote ?? {}),
     tooltip: {
-      backgroundColor: c.surface, borderColor: c.grid, borderWidth: 1,
-      textStyle: { color: c.ink, fontFamily: c.font },
+      ...tipBox(c),
       formatter: (p) => {
         const d = p.data ?? {};
         const head = `<span style="color:${c.muted}">${escapeHtml(String(p.name))}</span>`;
@@ -1158,8 +1205,7 @@ function buildHistogram({ bins, whole = false, format = {} }) {
     grid: { left: 6, right: 18, top: 18, bottom: 6 + (format.xTitle ? 24 : 0), containLabel: true },
     tooltip: {
       trigger: "axis", axisPointer: { type: "shadow" },
-      backgroundColor: c.surface, borderColor: c.grid, borderWidth: 1,
-      textStyle: { color: c.ink, fontFamily: c.font },
+      ...tipBox(c),
       formatter: (p) => `<span style="color:${c.muted}">${escapeHtml(String((Array.isArray(p) ? p[0] : p).name))}</span><br><b>${fmtVal((Array.isArray(p) ? p[0] : p).value)}</b>`,
     },
     xAxis: {
@@ -1197,8 +1243,7 @@ function buildBoxplot({ boxes, outliers = [], format = {} }) {
     grid: { left: 6, right: 18, top: 18, bottom: 6 + (format.xTitle ? 24 : 0), containLabel: true },
     tooltip: {
       trigger: "item",
-      backgroundColor: c.surface, borderColor: c.grid, borderWidth: 1,
-      textStyle: { color: c.ink, fontFamily: c.font },
+      ...tipBox(c),
       formatter: (p) => {
         // Read the five-number summary from the source row by index — robust to ECharts' internal
         // value layout for boxplot series.
@@ -1235,7 +1280,7 @@ function buildBoxplot({ boxes, outliers = [], format = {} }) {
 }
 
 // --- chart types ----------------------------------------------------------
-const tipBox = (c) => ({ backgroundColor: c.surface, borderColor: c.grid, borderWidth: 1, textStyle: { color: c.ink, fontFamily: c.font } });
+const tipBox = (c) => ({ className: "hcard hcard--chart", backgroundColor: c.surface, borderColor: c.grid, borderWidth: 1, textStyle: { color: c.ink, fontFamily: c.font } });
 const valueAxis = (c, fmtVal, extra = {}) => ({
   type: "value", axisLine: { show: false }, axisTick: { show: false },
   splitLine: { lineStyle: { color: c.grid } }, axisLabel: { color: c.muted, formatter: fmtVal }, ...extra,

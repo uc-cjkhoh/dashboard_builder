@@ -41,6 +41,15 @@ test("menus, popovers, toasts and dialogs are never glass", () => {
   assert.doesNotMatch(markup, /class="(menu__list|toast|dialog)[^"]*\bglass\b/);
 });
 
+// Hover cards (the mark tooltip and the selected-mark card, D191) are glass only because a plate sits under their text; the plate and the rim
+// are tokens, dark redefines the ones that read the scheme, and every opaque fallback (no backdrop-filter, reduced transparency, more contrast) makes them solid.
+test("hover cards: --lg-* tokens in :root and the dark block, solid in every fallback", () => {
+  const core = css.find(([f]) => f.endsWith("core.css"))[1];
+  for (const t of ["--lg-rimw", "--lg-rim", "--lg-inner", "--lg-hi", "--lg-shade", "--lg-blur", "--lg-shadow"]) assert.match(core, new RegExp(`:root \\{[\\s\\S]*?${t}:`), `${t} in :root`);
+  assert.match(core, /:root\[data-scheme="dark"\]\s*\{[^}]*--lg-inner:/, "dark redefines the plate");
+  assert.equal([...core.matchAll(/@(?:supports not|media \(prefers-reduced-transparency|media \(prefers-contrast: more)[^{]*\{\s*[^{]+\{[^}]*--lg-rimw: 0px; --lg-rim: 100%; --lg-inner: 100%; --lg-blur: none;/g)].length, 3, "no backdrop-filter, reduced transparency and more contrast each make the hover cards solid");
+});
+
 test("the multi-layer body background keeps its colour layer valid (wash and base set apart)", () => {
   const core = css.find(([f]) => f.endsWith("core.css"))[1];
   assert.match(core, /body \{[^}]*background-color: var\(--bg\);[^}]*background-image: var\(--wash\)/);

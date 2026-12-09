@@ -61,14 +61,14 @@ Fields may come from **different tables**. The client finds a **join path** — 
 View data shows the rows **behind** a view. Two entry points open the rows dialog ([schema-browser.md § Row preview](../data-source/schema-browser.md#row-preview)):
 
 - the Export menu's **View data** — the whole view;
-- the tooltip's **View data** command — the hovered mark (the selection card has none, [D185](../decisions/decisions-filters.md)).
+- the tooltip's **View data** command — the hovered mark, and the selection bar's **View data** for one selected mark ([D192](../decisions/decisions-filters.md#d192--the-selection-is-a-list-of-marks-docked-in-a-bar-under-the-chart-replacing-the-card-at-the-click)).
 
 It shows the first **100** rows (server cap 1000) of the view's **base table** — the table of its **first measure** (the fact table, e.g. orders), else the first table the view uses when there is no measure (D95) — from `POST /api/rows` ([api.md § Rows](../../reference/api.md#rows)).
 
 How the request is built: `viewData` in `dashboards.js` builds the usual plan with the selection removed, then `buildRowsRequest` (`Rows/rows-model.js`) turns it into the request.
 
 - **Sent:** the view's filters that sit **on the base table** (user and shared filters, drill path, page, date range), already resolved (relative dates → a bound `between`, parameter values applied).
-- **Selected mark (View data):** every key of the clicked mark added as a bound `=` on its column. Keep only / Exclude are saved filters (D188), so they ride in the view's own filters.
+- **Selected mark (View data):** every key of the one selected mark added as a bound `=` on its column. Keep only / Exclude are saved filters (D188), so they ride in the view's own filters.
 - **Left out, and named** in an amber note in the dialog (never silently): whatever a single-table read **cannot** apply — filters on **joined** tables, a mark on a joined table, a **NULL** mark, and Top-N rankings. So for a joined view the rows are the base table's, not the joined result. This is a decision: rows are of one table, never a join.
 - **Dialog:** the title names the table: "Rows of shop.orders behind this view" or "Rows of shop.orders behind <table.column = value>". The dialog, its truncation notice ("First N rows — more exist") and its CSV export are the schema browser's.
 - **Empty or broken views:** a view with no fields yet says "Add fields before viewing data."; an invalid calculation shows its problem instead.

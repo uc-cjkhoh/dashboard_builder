@@ -123,7 +123,7 @@ try {
   const cardMenu = async (i, label) => { await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard .ws-fcard__menu')[${i}].click()`); await waitFor(`!!document.querySelector('.ctx-menu')`, 'the card menu'); await ev(`[...document.querySelectorAll('.ctx-menu .menu__item')].find((x) => x.textContent.trim() === ${J(label)}).click()`); await settle(); };
   const mark = () => `s.selection = { db: 'shop', table: 'orders', column: 'region', value: 'EU', label: 'region = EU', marks: [{ db: 'shop', table: 'orders', column: 'region', name: 'orders.region', value: 'EU', text: 'EU', kind: 'text' }], at: null }`;
   const sheetNow = () => ev(`import('/features/Core/store.js').then((m) => JSON.stringify({ f: m.activeWorksheet().sheet.filters, sel: m.activeWorksheet().sheet.selection }))`).then(JSON.parse); // read the sheet: an identical query from an earlier check is served from the cache
-  const applyOnCard = async (fk) => { await waitFor(`!!document.querySelector('.ws-select--card [data-fk="${fk}"]')`, 'the selection card'); await ev(`document.querySelector('.ws-select--card [data-fk="${fk}"]').click()`); await openFilters(); };
+  const applyOnCard = async (fk) => { await waitFor(`!!document.querySelector('#ws-selbar [data-fk="${fk}"]')`, 'the selection card'); await ev(`document.querySelector('#ws-selbar [data-fk="${fk}"]').click()`); await openFilters(); };
 
   await check('Include (`in`): the selected members are ticked and "(All)" is not; ticking another selects it too', async () => {
     await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]`);
@@ -191,7 +191,7 @@ try {
     must(!(await heads())[0].includes('Selected mark'), 'the card still says Selected mark: ' + J(await heads()));
     let st = await sheetNow();
     must(J(st.f.map((x) => [x.column, x.op, x.values])) === J([['region', 'in', ['EU']]]) && st.sel === null, J(st));
-    must(await ev(`!document.querySelector('.ws-select--card') && !document.querySelector('#ws-toolfly .ws-pill--mark')`), 'the card or a Selected mark pill is still there');
+    must(await ev(`!document.querySelector('#ws-selbar:not([hidden])') && !document.querySelector('#ws-toolfly .ws-pill--mark')`), 'the card or a Selected mark pill is still there');
     await untick(2); await settle();
     st = await sheetNow();
     must(J(st.f.map((x) => [x.column, x.op, x.values])) === J([['region', 'in', ['EU', 'US']]]), J(st));
@@ -209,9 +209,9 @@ try {
   await check('Exclude on a mark of several values saves ONE `notmark` filter (NOT (a AND b)) and the card says Excluded mark; Keep only on it saves a list per key', async () => {
     const two = `s.selection = { db: 'shop', table: 'orders', column: 'region', value: 'EU', label: 'x', marks: [{ db: 'shop', table: 'orders', column: 'region', name: 'orders.region', value: 'EU', text: 'EU', kind: 'text' }, { db: 'shop', table: 'orders', column: 'sku', name: 'orders.sku', value: 'sku-01', text: 'sku-01', kind: 'text' }], at: null`;
     await setSheet(`s.filters = []; ${two} }`);
-    await waitFor(`!!document.querySelector('.ws-select--card [data-fk="exclude"]')`, 'the card');
-    must(await ev(`!document.querySelector('.ws-select--card [data-fk="exclude"]').disabled`), 'Exclude is not offered for two values');
-    await ev(`document.querySelector('.ws-select--card [data-fk="exclude"]').click()`); await settle();
+    await waitFor(`!!document.querySelector('#ws-selbar [data-fk="exclude"]')`, 'the card');
+    must(await ev(`document.querySelector('#ws-selbar [data-fk="exclude"]').getAttribute('aria-disabled') !== 'true'`), 'Exclude is not offered for two values');
+    await ev(`document.querySelector('#ws-selbar [data-fk="exclude"]').click()`); await settle();
     let st = await sheetNow();
     must(st.f.length === 1 && st.f[0].op === 'notmark' && st.f[0].marks.length === 2 && st.sel === null, J(st));
     must(last().filters.length === 1 && last().filters[0].column === 'Exclude selected mark' && last().filters[0].calc.k === 'not', 'the request carries one calculation filter: ' + J(last().filters));
@@ -220,16 +220,16 @@ try {
     must(card.length === 1 && /Excluded mark/.test(card[0]) && /orders\.region = EU and orders\.sku = sku-01/.test(card[0]), J(card));
     must(await ev(`document.querySelectorAll('#ws-toolfly .ws-pill--filter .ws-pill__cond').length === 1 && /excluded/.test(document.querySelector('#ws-toolfly .ws-pill--filter').textContent)`), 'the pill reads excluded');
     await setSheet(`s.filters = []; ${two} }`);
-    await ev(`document.querySelector('.ws-select--card [data-fk="exclude"]').click()`); await settle(); // the same mark again adds nothing
+    await ev(`document.querySelector('#ws-selbar [data-fk="exclude"]').click()`); await settle(); // the same mark again adds nothing
     await setSheet(`${two} }`);
-    await ev(`document.querySelector('.ws-select--card [data-fk="exclude"]').click()`); await settle();
+    await ev(`document.querySelector('#ws-selbar [data-fk="exclude"]').click()`); await settle();
     st = await sheetNow();
     must(st.f.length === 1, 'the same exclusion twice added a second filter: ' + J(st.f.map((x) => x.op)));
     await cardMenu(0, 'Remove filter');
     st = await sheetNow();
     must(st.f.length === 0 && st.sel === null, 'removing it left something: ' + J(st));
     await setSheet(`s.filters = []; ${two} }`);
-    await ev(`document.querySelector('.ws-select--card [data-fk="keep"]').click()`); await settle();
+    await ev(`document.querySelector('#ws-selbar [data-fk="keep"]').click()`); await settle();
     st = await sheetNow();
     must(J(st.f.map((x) => [x.column, x.op, x.values])) === J([['region', 'in', ['EU']], ['sku', 'in', ['sku-01']]]) && st.sel === null, J(st));
   });

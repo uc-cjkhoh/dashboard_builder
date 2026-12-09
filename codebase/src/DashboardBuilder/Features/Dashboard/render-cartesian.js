@@ -17,7 +17,7 @@ import { effectiveForecast } from "../Core/parameters-model.js";
 import { hint } from "./render-dom.js";
 import { noteLinePoints } from "./line-controls.js";
 import { fitWords } from "./chart-polish.js";
-import { selectHandler, legendSpec, memberSpec, memberShapeSpec, tooltipButtonsSpec } from "./render-handlers.js";
+import { selectHandler, selectedMarks, legendSpec, memberSpec, memberShapeSpec, tooltipButtonsSpec, axisWidthSpec } from "./render-handlers.js";
 import { selectedIndicesOf } from "./dashboard-select.js";
 import { joinNotices } from "./notices.js";
 import { stackedScaleNotice } from "./stack-scale-model.js";
@@ -88,7 +88,7 @@ export function renderColorSplit(container, rc, sheet, type, result, format, fmt
   // Click a mark -> the primary (first non-colour) dimension value = catTuples[dataIndex][0].
   const rawKeys = catTuples.map((t) => t[0]);
   const onSelect = selectHandler(rc, sheet, primaryDim(sheet), type, rawKeys, catTuples);
-  const selectedIndices = selectedIndicesOf(rawKeys, rc.selected, primaryDim(sheet));
+  const selectedIndices = rc.selected ? selectedIndicesOf(rawKeys, rc.selected, primaryDim(sheet)) : selectedMarks(rc, sheet, catTuples); // a dashboard source widget's cross-filter, else the editor's own selection (D192)
   const orientation = chartOrientation(sheet);
   // Each legend item is a Colour member — clicking it highlights that series and selects the member.
   // With several Colour fields a member is a combination: the legend highlights it (no one field to select by) and its colour is keyed by the fields in order.
@@ -110,7 +110,7 @@ export function renderColorSplit(container, rc, sheet, type, result, format, fmt
   const measureName = result.measures[0];
   rc.hooks.onLabelFields?.(sheet, tooltipCatalog(splitFields, [measureName], [makeValueFormatter(format)(result.rows[0]?.values[0])], [result.rows[0]?.values[0]]));
   const labelSpec = labelTextOf(format) ? { labelText: labelTextOf(format), labelFields: splitFields.map((f) => ({ name: f.name, grid: true, values: sizeGridOf({ cellRows }, f.values) })), labelMeasure: measureName } : {};
-  drawChart(container, { type, categories, ...axisNames(result, colourKeys, [measureName]), categoryTuples: categoryTuples(catTuples, fmtCat) ?? undefined, series, format, onSelect, selectedIndices, orientation, seriesLabels, ...(detail ? { detailStack: true } : {}), ...labelSpec, ...sizeSpec, ...memberColourSpec, ...legend, ...lm.spec, ...lk.spec, ...tooltipButtonsSpec(rc, sheet, primaryDim(sheet), type, rawKeys, format, container) });
+  drawChart(container, { type, categories, ...axisNames(result, colourKeys, [measureName]), categoryTuples: categoryTuples(catTuples, fmtCat) ?? undefined, series, format, onSelect, selectedIndices, orientation, seriesLabels, ...(detail ? { detailStack: true } : {}), ...labelSpec, ...sizeSpec, ...memberColourSpec, ...legend, ...lm.spec, ...lk.spec, ...tooltipButtonsSpec(rc, sheet, primaryDim(sheet), type, rawKeys, format, container), ...axisWidthSpec(rc, sheet) });
 }
 
 /**
@@ -191,7 +191,7 @@ export function renderSeries(container, rc, sheet, a) {
   // Click-to-filter: marks map 1:1 to result rows here, so a click's dataIndex -> rowsOrdered[i].keys[0] (the primary
   // dimension's raw value).
   const onSelect = selectHandler(rc, sheet, primaryDim(sheet), type, rawKeys, rowsOrdered.map((r) => r.keys));
-  const selectedIndices = selectedIndicesOf(rawKeys, rc.selected, primaryDim(sheet));
+  const selectedIndices = rc.selected ? selectedIndicesOf(rawKeys, rc.selected, primaryDim(sheet)) : selectedMarks(rc, sheet, rowsOrdered.map((r) => r.keys));
   const otherIndex = rowsOrdered.findIndex((r) => r.isOther);
   // On a pie / donut the legend lists the primary dimension's members; elsewhere it names measures (highlight only —
   // a measure isn't a member to keep or exclude).
@@ -241,5 +241,5 @@ export function renderSeries(container, rc, sheet, a) {
     ? memberSpec(rc, sheet, primaryDim(sheet), rowsOrdered.map((r, i) => ({ name: categories[i], raw: r.keys[0], other: r.isOther })).filter((m) => !m.other))
     : splitColour ? memberSpec(rc, sheet, splitColour, split.members.map(({ name, raw }) => ({ name, raw }))) : {};
   const splitSpec = split ? { split: { memberIndex: split.memberIndex, memberNames: split.memberIndex.map((i) => (i >= 0 ? split.members[i].name : null)) } } : {};
-  drawChart(container, { type, ...axisNames(result, split ? splitFields.length : 0, seriesOut.filter((sr) => !sr.compare).map((sr) => sr.name)), symbol: SCATTER_TYPES.has(type) ? scatterSymbol(type) : undefined, colorByCategory: byMember && type === "bar", categories: catsOut, categoryTuples: !split && catsOut === categories ? categoryTuples(rowsOrdered.map((r) => r.keys), fmtCat) ?? undefined : undefined, series: seriesOut, format, onSelect, ...tooltipButtonsSpec(rc, sheet, primaryDim(sheet), type, rawKeys, format, container), selectedIndices, orientation: chartOrientation(sheet), otherIndex, analytics, dateLabels: dateLabelsOf(sheet, primaryDim), ...memberColourSpec, ...legend, ...marks.spec, ...splitSpec, ...lm.spec, ...lk.spec });
+  drawChart(container, { type, ...axisNames(result, split ? splitFields.length : 0, seriesOut.filter((sr) => !sr.compare).map((sr) => sr.name)), symbol: SCATTER_TYPES.has(type) ? scatterSymbol(type) : undefined, colorByCategory: byMember && type === "bar", categories: catsOut, categoryTuples: !split && catsOut === categories ? categoryTuples(rowsOrdered.map((r) => r.keys), fmtCat) ?? undefined : undefined, series: seriesOut, format, onSelect, ...tooltipButtonsSpec(rc, sheet, primaryDim(sheet), type, rawKeys, format, container), ...axisWidthSpec(rc, sheet), selectedIndices, orientation: chartOrientation(sheet), otherIndex, analytics, dateLabels: dateLabelsOf(sheet, primaryDim), ...memberColourSpec, ...legend, ...marks.spec, ...splitSpec, ...lm.spec, ...lk.spec });
 }

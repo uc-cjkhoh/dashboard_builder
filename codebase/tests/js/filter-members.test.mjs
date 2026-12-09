@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { memberMode, memberValues, isTicked, isAll, withTicked, matchesSearch, tickPatch, selectionFilters }
   from "../../src/DashboardBuilder/Features/Dashboard/filter-members.js";
-import { makeSelection } from "../../src/DashboardBuilder/Features/Dashboard/selection-model.js";
+import { makeSelection, toggleMark } from "../../src/DashboardBuilder/Features/Dashboard/selection-model.js";
 
 const F = (op, extra = {}) => ({ db: "d", table: "orders", column: "region", category: "text", op, ...extra });
 const key = (column, value, kind = "text") => ({ db: "d", table: "orders", column, value, kind });
@@ -114,4 +114,48 @@ test("selectionFilters: nothing is half-applied over the filter limit, and a pla
   assert.equal(selectionFilters(sel(key("region", "EU")), "keep", full, cat, 8).ok, true);
   assert.equal(selectionFilters(sel(key("region", "EU")), null, [], cat, 8).ok, false);
   assert.equal(selectionFilters(sel(key("region", null)), "keep", [], cat, 8).ok, false);
+});
+
+// --- a selection of several marks (D192) ---------------------------------------------------------------------------------------------------------------------
+const several = (...sels) => sels.reduce((acc, m) => (acc ? toggleMark(acc, m).selection : m), null);
+test("selectionFilters, several marks, Keep only on one key: one `in` list holding every selected value", () => {
+  const r = selectionFilters(several(sel(key("region", "EU")), sel(key("region", "US")), sel(key("region", "APAC"))), "keep", [], cat, 8);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.filters.map((f) => [f.column, f.op, f.values]), [["region", "in", ["EU", "US", "APAC"]]]);
+});
+test("selectionFilters, several marks, Keep only: replaces the field's own Keep list, and leaves other filters alone", () => {
+  const own = [F("in", { values: ["old"] }), F("gt", { column: "amount", value: "5" })];
+  const r = selectionFilters(several(sel(key("region", "EU")), sel(key("region", "US"))), "keep", own, cat, 8);
+  assert.deepEqual(r.filters.map((f) => [f.column, f.op, f.values ?? f.value]), [["region", "in", ["EU", "US"]], ["amount", "gt", "5"]]);
+});
+test("selectionFilters, several marks in two key columns, Keep only: exact only for every combination, else refused with the reason and nothing changes", () => {
+  const m = (r, c) => sel(key("region", r), key("channel", c));
+  const grid = several(m("EU", "app"), m("EU", "web"), m("US", "app"), m("US", "web"));
+  const ok = selectionFilters(grid, "keep", [], cat, 8);
+  assert.deepEqual(ok.filters.map((f) => [f.column, f.values]), [["region", ["EU", "US"]], ["channel", ["app", "web"]]]);
+  const own = [F("in", { values: ["x"] })];
+  const bad = selectionFilters(several(m("EU", "app"), m("US", "web")), "keep", own, cat, 8);
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /every combination/);
+});
+test("selectionFilters, several marks, Exclude: one key folds into one `not in` list; marks of several keys are one `notmark` each", () => {
+  const one = selectionFilters(several(sel(key("region", "EU")), sel(key("region", "US"))), "exclude", [], cat, 8);
+  assert.deepEqual(one.filters.map((f) => [f.column, f.op, f.values]), [["region", "notin", ["EU", "US"]]]);
+  const m = (r, c) => sel(key("region", r), key("channel", c));
+  const two = selectionFilters(several(m("EU", "app"), m("US", "web")), "exclude", [], cat, 8);
+  assert.deepEqual(two.filters.map((f) => f.op), ["notmark", "notmark"]);
+  assert.deepEqual(two.filters.map((f) => f.marks.map((k) => k.value)), [["EU", "app"], ["US", "web"]]);
+});
+test("selectionFilters, several marks, Exclude: over the filter budget it refuses and the sheet's filters are untouched", () => {
+  const m = (r, c) => sel(key("region", r), key("channel", c));
+  const own = Array.from({ length: 7 }, (_, i) => F("gt", { column: "c" + i, value: "1" }));
+  const r = selectionFilters(several(m("EU", "app"), m("US", "web")), "exclude", own, cat, 8);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /at most 8 filters/);
+});
+test("selectionFilters, several marks: a mark that can't be excluded stops them all", () => {
+  const r = selectionFilters(several(sel(key("region", "EU")), sel(key("region", "US", null))), "exclude", [], cat, 8);
+  assert.equal(r.ok, true); // a single key of an unknown kind still excludes as a `not in` list; the refusal is for several keys (below)
+  const m = (r2, c, kind) => sel(key("region", r2), key("channel", c, kind));
+  assert.equal(selectionFilters(several(m("EU", "app"), m("US", "web", null)), "exclude", [], cat, 8).ok, false);
 });

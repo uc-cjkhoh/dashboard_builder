@@ -1,6 +1,7 @@
 import { keyOf, selectionFilter } from "./sheet-plan.js";
 import { primaryDim } from "./result-model.js";
 import { refusal } from "../Calc/calc-pill.js";
+import { selectionList, selectionMarks } from "./selection-model.js";
 
 // The dashboard's one selection — pure and DOM-free (tests/js/dashboard-select.test.mjs). A click on a mark in one
 // worksheet widget selects that mark's value on the widget's primary dimension; every OTHER worksheet widget then filters
@@ -27,11 +28,33 @@ export const crossFilterOf = (sel) => selectionFilter(sel, "=");
 /** A target applies the selection only if the selected column's table is already in its query (`involvedKeys` = sheet-plan keys). */
 export const appliesTo = (involvedKeys, sel) => Boolean(sel) && involvedKeys.includes(keyOf(sel.db, sel.table));
 
-/** Every index whose raw primary-dimension value is the selected one (two row dimensions give several marks per value); [] when none, another column, or no selection. */
+/**
+ * Every index whose raw primary-dimension value is a selected one (two row dimensions give several marks per value); [] when none, another column, or no selection.
+ * `sel` is one selection or a multi-mark one (`also`, D192): the indices of every mark whose primary column is `field`.
+ */
 export function selectedIndicesOf(rawByIndex, sel, field) {
-  if (!sel || (field && (field.db !== sel.db || field.table !== sel.table || field.column !== sel.column))) return [];
+  const want = new Set(selectionList(sel)
+    .filter((x) => !field || (field.db === x.db && field.table === x.table && field.column === x.column))
+    .map((x) => String(x.value)));
+  if (!want.size) return [];
   const out = [];
-  rawByIndex.forEach((r, i) => { if (r !== null && r !== undefined && String(r) === String(sel.value)) out.push(i); });
+  rawByIndex.forEach((r, i) => { if (r !== null && r !== undefined && want.has(String(r))) out.push(i); });
+  return out;
+}
+
+/**
+ * The marks of a drawing that the editor's own selection holds, matched on EVERY key of each selected mark (D192): `keyRows` each mark's raw group-by keys, `keysOf(row)` those keys as
+ * [{ field, raw }] (render-handlers.js `markKeys`, the same reading a click selects with). Selecting Region = EU, Channel = web marks that one bar, not every bar of EU; a multi-mark selection
+ * marks each of its marks. [] for no selection or no keys.
+ */
+export function selectedMarkIndices(keyRows, keysOf, sel) {
+  const wanted = selectionList(sel).map((x) => selectionMarks(x));
+  if (!wanted.length || !Array.isArray(keyRows)) return [];
+  const out = [];
+  keyRows.forEach((row, i) => {
+    const have = keysOf(row);
+    if (wanted.some((marks) => marks.length && marks.every((m) => have.some((h) => h.field.db === m.db && h.field.table === m.table && h.field.column === m.column && String(h.raw) === String(m.value))))) out.push(i);
+  });
   return out;
 }
 

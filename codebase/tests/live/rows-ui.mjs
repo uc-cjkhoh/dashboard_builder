@@ -220,13 +220,13 @@ try {
     await b.key('Escape', { vk: 27 });
     await waitFor(`!document.querySelector('.ctx-menu') && document.querySelector('.ws-export .menu__list').hidden`, 'menus closed');
     await b.click(pt.x, pt.y);
-    await waitFor(`document.querySelector('.ws-select--card') !== null`, 'selection chip');
-    const label = await ev(`document.querySelector('.ws-select__what').textContent`);
+    await waitFor(`document.querySelector('#ws-selbar:not([hidden])') !== null`, 'selection bar');
+    const label = await ev(`document.querySelector('#ws-selbar .ws-selbar__what').textContent`);
     must(/region.*EU/.test(label), `chip: ${label}`);
     await shot('rows-chip-light.png');
-    must(await ev(`![...document.querySelectorAll('.ws-select--card .ws-select__btn')].some((x) => x.textContent.trim() === 'View data')`), 'the card has no View data (it lives in the Export menu and the tooltip)');
-    await ev(`[...document.querySelectorAll('.ws-select__btn')].find((x) => x.textContent === 'Exclude').click()`);
-    await waitFor(`document.querySelector('.ws-select--card') === null`, 'the card closes once Exclude is chosen (D188)');
+    must(await ev(`[...document.querySelectorAll('#ws-selbar .ws-selbar__btn')].some((x) => x.dataset.fk === 'data')`), 'the bar offers View data for one mark (D192)');
+    await ev(`[...document.querySelectorAll('#ws-selbar .ws-selbar__btn')].find((x) => x.textContent === 'Exclude').click()`);
+    await waitFor(`document.querySelector('#ws-selbar:not([hidden])') === null`, 'the bar closes once Exclude is chosen (D188)');
     must(await ev(`(async () => { const s = (await import('/features/Core/store.js')).activeWorksheet().sheet; return s.selection === null && s.filters.some((f) => f.column === 'region' && f.op === 'notin'); })()`), 'Exclude saved a `notin` filter and cleared the selection');
     await ev(`(async () => { const st = await import('/features/Core/store.js'); const w = st.activeWorksheet(); st.updateSheet(w.id, { ...w.sheet, selection: null, filters: w.sheet.filters.filter((f) => !(f.column === 'region' && f.op === 'notin')) }); return true; })()`);
     await settle();

@@ -5,7 +5,7 @@ import { isCalcPill } from "../Calc/calc-pill.js";
 import { focusSeries } from "./chart.js";
 import { CLICK_TYPES } from "./result-model.js";
 import { BUTTON_TYPES, commandButtonsOn, tooltipsOn, tooltipModeOf, pinnedIndex } from "./tooltip-behaviour-model.js";
-import { selectionRefusal } from "./dashboard-select.js";
+import { selectionRefusal, selectedMarkIndices } from "./dashboard-select.js";
 import { hint } from "./render-dom.js";
 import { DATE_GROUPED_NOTE } from "./tooltip-behaviour-model.js";
 
@@ -26,17 +26,22 @@ export function markKeys(rc, sheet, keys) {
   return planDims(sheet).keyOrder.flatMap((field, i) => (!field || isCalcPill(field) || field.datePart || keys[i] === null || keys[i] === undefined || rc.plan?.metaOf?.(field)?.cast || selectionRefusal(field) ? [] : [{ field, raw: keys[i] }]));
 }
 
-/** Where a chart click happened, in the page's coordinates: { x, y }, or null when the event carries none (a keyboard click, a test). */
-export function clickAt(params) {
+/** The marks the editor's own click selection holds (D192), by every key of each: [] outside the editor (a dashboard widget's selection is the cross-filter, `rc.selected`) or with nothing selected. `keyRows` = each mark's raw group-by keys. */
+export function selectedMarks(rc, sheet, keyRows) {
+  return rc.interactive && sheet.selection ? selectedMarkIndices(keyRows, (row) => markKeys(rc, sheet, row), sheet.selection) : [];
+}
+
+/** Whether a chart click asks to ADD its mark to the selection (D192): Ctrl, Cmd or Shift held. false for an event with none (a keyboard click, a test). */
+export function clickAdds(params) {
   const e = params?.event?.event;
-  return e && Number.isFinite(e.clientX) && Number.isFinite(e.clientY) ? { x: e.clientX, y: e.clientY } : null;
+  return Boolean(e && (e.ctrlKey || e.metaKey || e.shiftKey));
 }
 
 /**
  * The ECharts click handler that turns a mark click into a selection on the primary dimension — or, on a drill
  * hierarchy, a step down. undefined when the view is not interactive or the chart type / field mapping can't
  * support click-to-filter (a date-grouped first key has no value a filter could match).
- * `keyRows` (optional): every mark's raw group-by keys, so the editor's selection card can list all of them.
+ * `keyRows` (optional): every mark's raw group-by keys, so the editor's selection bar can name all of them.
  */
 export function selectHandler(rc, sheet, dimField, type, rawByIndex, keyRows = null) {
   if (!rc.select || !dimField || !CLICK_TYPES.has(type) || rc.bucketedKey === 0) return undefined;
@@ -48,8 +53,14 @@ export function selectHandler(rc, sheet, dimField, type, rawByIndex, keyRows = n
     const raw = rawByIndex[params.dataIndex];
     if (raw === undefined || raw === null) { if (!rc.interactive) rc.hooks.onUnselectable?.(); return; } // can't cleanly filter/drill a null value (nor the "Other" group)
     if (drilling) rc.hooks.onDrill?.(raw);
-    else rc.hooks.onSelect?.(dimField, raw, { marks: markKeys(rc, sheet, keyRows?.[params.dataIndex]), at: clickAt(params) }); // the editor's card lists every key of the mark and sits at the click
+    else rc.hooks.onSelect?.(dimField, raw, { marks: markKeys(rc, sheet, keyRows?.[params.dataIndex]), add: clickAdds(params) }); // the editor's selection bar names every key of the mark; Ctrl / Cmd / Shift adds it to the marks already selected
   };
+}
+
+/** The Y-axis drag handle (D193): { onAxisWidth(px | null) } for chart.js in the editor only (a board widget or story step draws the saved width, with no handle), or {}. null = back to automatic. */
+export function axisWidthSpec(rc, sheet) {
+  if (rc.interactive !== true || typeof rc.hooks.onAxisWidth !== "function") return {};
+  return { onAxisWidth: (px) => rc.hooks.onAxisWidth(sheet, px) };
 }
 
 /**

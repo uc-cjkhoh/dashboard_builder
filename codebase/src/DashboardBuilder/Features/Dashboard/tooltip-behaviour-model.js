@@ -150,7 +150,7 @@ export function applyTooltipBehaviour(option, spec = {}) {
   const can = (i) => i >= 0 && (typeof b.can !== "function" || b.can(i) !== false);
   const base = tip.formatter;
   option.tooltip = {
-    ...tip, enterable: true, confine: true, className: "ws-tip", hideDelay: HIDE_DELAY, position: anchored(),
+    ...tip, enterable: true, confine: true, className: `${tip.className ?? ""} ws-tip`.trim(), hideDelay: HIDE_DELAY, position: anchored(),
     ...(hoverMode ? {} : { triggerOn: "none", alwaysShowContent: true }), // pinned: nothing else shows or hides it
     formatter: (p, ...rest) => {
       const html = base(p, ...rest);

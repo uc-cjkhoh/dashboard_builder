@@ -171,6 +171,7 @@ Nothing here reaches the server; dashboards add no endpoint
   | `lineStyle` | `straight` \| `step` \| `jump` (default `straight`; `jump` is shown as Step (centred)) |
   | `heatmapShape` | `square` \| `circle` (default `square`) |
   | `ganttLength` | optional: `length` \| `end` (absent = `length`) — a Gantt's second measure is the bar's length or the end it runs to |
+  | `yAxisWidth` | optional: whole px 24–320 — the left value axis's label strip, dragged on a vertical bar / stacked / line / area / combo (absent = automatic; not part of the defaults) |
   | `targetMeasure` | null or a shelf-measure index 1–19 — the bullet's target field; null = the fixed `target` |
   | `syncAxes` | boolean (default false) |
   | `dualAxis` | boolean (default false; line / area right axis) |

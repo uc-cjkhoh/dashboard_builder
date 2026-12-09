@@ -848,3 +848,26 @@ test("Aggregate Measures off is saved and restored; an older sheet stays aggrega
   assert.equal("disaggregate" in restoreSheet({ ...emptySheet(), disaggregate: "yes" }), false, "only true counts");
   assert.equal("disaggregate" in restoreSheet({ ...emptySheet(), disaggregate: false }), false);
 });
+
+test("a click selection is a transient highlight: a saved file never carries the marks someone had selected (D192)", () => {
+  const st = sampleState();
+  const mark = { db: "sales", table: "orders", column: "region", value: "EU", label: "region = EU", marks: [{ db: "sales", table: "orders", column: "region", name: "region", value: "EU", text: "EU", kind: "text" }] };
+  st.tabs[0].sheet.selection = { ...mark, also: [{ ...mark, value: "US" }] };
+  const raw = JSON.stringify(serializeWorkbook(st));
+  assert.doesNotMatch(raw, /"also"/);
+  assert.equal(JSON.parse(raw).worksheets[0].sheet.selection, null);
+  assert.ok(st.tabs[0].sheet.selection, "the live sheet keeps its selection: only the copy is cleared");
+});
+
+test("a dragged Y-axis width round-trips; absent stays absent; a bad one is reset, never clamped (D193)", () => {
+  const fmt = (yAxisWidth) => sheetOf({ chartType: "bar", format: { yAxisWidth } });
+  const ok = fmt(120);
+  assert.equal(ok.worksheets[0].sheet.format.yAxisWidth, 120);
+  assert.deepEqual(ok.issues, []);
+  assert.equal("yAxisWidth" in sheetOf({ chartType: "bar", format: {} }).worksheets[0].sheet.format, false, "absent = automatic, not a default key");
+  for (const bad of [10, 400, 99.5, "wide", -1]) {
+    const wb = fmt(bad);
+    assert.equal("yAxisWidth" in wb.worksheets[0].sheet.format, false, `${bad} is dropped, not clamped`);
+    assert.match(wb.issues.join(" "), /Y-axis width/);
+  }
+});

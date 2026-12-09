@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextSelection, selectionRefusal, crossFilterOf, appliesTo, selectedIndicesOf, UNSELECTABLE_NOTE, chipText, notAppliedNote, crossFor, crossSignature, stillValid }
+import { nextSelection, selectionRefusal, crossFilterOf, appliesTo, selectedIndicesOf, selectedMarkIndices, UNSELECTABLE_NOTE, chipText, notAppliedNote, crossFor, crossSignature, stillValid }
   from "../../src/DashboardBuilder/Features/Dashboard/dashboard-select.js";
 import { keyOf } from "../../src/DashboardBuilder/Features/Dashboard/sheet-plan.js";
 
@@ -77,4 +77,26 @@ test("stillValid: the selection survives only while its source's primary dimensi
   assert.equal(stillValid(DE, s([{ ...field, column: "city", role: "dimension" }])), false);
   assert.equal(stillValid(DE, s([])), false);
   assert.equal(stillValid(null, s([])), true);
+});
+
+test("selectedIndicesOf, several marks: the union of every selected value on that column (D192); the dashboard's single selection still works", () => {
+  const multi = { ...DE, also: [{ ...DE, value: "FR" }] };
+  assert.deepEqual(selectedIndicesOf(["DE", "FR", "US", "DE"], multi, field), [0, 1, 3]);
+  assert.deepEqual(selectedIndicesOf(["DE", "FR", "US"], { ...multi, also: [{ ...DE, column: "other", value: "US" }] }, field), [0]); // a mark on another column adds nothing here
+});
+
+// the editor's own selection marks a bar by EVERY key of its mark (D192)
+const keysOf = (row) => [{ field: { db: "d", table: "orders", column: "region" }, raw: row[0] }, { field: { db: "d", table: "orders", column: "channel" }, raw: row[1] }];
+const rowsOfBars = [["EU", "web"], ["EU", "app"], ["US", "web"], ["US", "app"]];
+const mk = (column, value) => ({ db: "d", table: "orders", column, name: column, value, text: value, kind: "text" });
+const markSel = (region, channel) => ({ db: "d", table: "orders", column: "region", value: region, label: "", marks: [mk("region", region), mk("channel", channel)] });
+test("selectedMarkIndices: one mark of two keys marks that bar only, not every bar of its region", () => {
+  assert.deepEqual(selectedMarkIndices(rowsOfBars, keysOf, markSel("EU", "web")), [0]);
+});
+test("selectedMarkIndices: several marks mark each of them; a selection with no keys on the bars, or none, marks nothing", () => {
+  assert.deepEqual(selectedMarkIndices(rowsOfBars, keysOf, { ...markSel("EU", "web"), also: [markSel("US", "app")] }), [0, 3]);
+  assert.deepEqual(selectedMarkIndices(rowsOfBars, keysOf, null), []);
+  assert.deepEqual(selectedMarkIndices(rowsOfBars, () => [], markSel("EU", "web")), []);
+  assert.deepEqual(selectedMarkIndices(null, keysOf, markSel("EU", "web")), []);
+  assert.deepEqual(selectedMarkIndices([["EU", "web"]], keysOf, { db: "d", table: "orders", column: "region", value: "EU", label: "Region = EU" }), [0]); // a mark with one key (a legend member) marks every bar of it
 });

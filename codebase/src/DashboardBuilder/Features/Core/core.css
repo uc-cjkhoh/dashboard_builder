@@ -6,7 +6,7 @@
    Dashboard Builder — design tokens (Flat 2.0 + glass, charcoal neutrals + Signal lime, light + dark).
    Glass is for chrome that only ever sits over the background wash (sidebar, tab bar, worksheet
    header). Anything that floats over content — menus, popovers, toasts, dialogs — is solid, so no
-   text shows through behind other text (DESIGN.md).
+   text shows through behind other text (DESIGN.md) — except the hover cards (D191), which keep their text on a plate under the glass.
    ========================================================================== */
 :root {
   color-scheme: light;
@@ -19,6 +19,9 @@
   /* Controls on glass sit one tier more solid than the panel; --ctl-edge keeps their outline ≥ 3:1
      against the glass (WCAG 1.4.11) whatever the wash does beneath it. */
   --glass-ctl: rgb(255 255 255 / .80); --glass-ctl-hover: #ffffff; --ctl-edge: #7b7e82; /* hover: solid white, brighter than the .80 glass above it; a hover edge (--lift-edge, buttons.css) keeps it visible on near-white glass */
+  /* Hover cards (D191: the mark tooltip and the selected-mark card): a slab of clear glass, --lg-rimw wide all round, with a plate set into it that every piece of text sits on (--lg-inner of --surface), so contrast never depends on what is behind. */
+  --lg-rimw: 8px; --lg-rim: 14%; --lg-inner: 84%; --lg-hi: var(--surface); --lg-shade: rgb(9 11 11 / .16); --lg-blur: blur(8.8px) saturate(180%);
+  --lg-shadow: 0 0 24px var(--lg-shade), 0 1px 3px var(--lg-shade), inset 0 2px 2px color-mix(in srgb, var(--lg-hi) 85%, transparent), inset 0 -2px 2px color-mix(in srgb, var(--lg-hi) 35%, transparent);
   /* One accent — Signal: one sage-lime hue, deep olive in light and calm lime in dark (text on it is `--on-accent`). Danger is a separate vermilion and always carries an icon + words */
   --accent: #566a17; --accent-hover: #748541; --accent-pressed: #8c9a61; --accent-ink: #566a17; /* hover and pressed are brighter than the accent (theme-model.js LIFT_*) */
   --on-accent-hover: #12130f; --on-accent-pressed: #12130f;
@@ -89,6 +92,7 @@
   --ink: #ececea; --ink-2: #b8b9b6; --ink-3: #9a9c99; --line: #2b2c2f; --line-2: #3d3f43;
   --glass: rgb(26 27 29 / .70); --glass-line: rgb(255 255 255 / .08); --glass-rim: rgb(255 255 255 / .05);
   --glass-ctl: rgb(46 47 50 / .85); --glass-ctl-hover: rgb(58 60 64 / .96); --ctl-edge: #7d8087;
+  --lg-hi: color-mix(in srgb, var(--ink) 40%, transparent); --lg-rim: 12%; --lg-inner: 75%; --lg-shade: rgb(0 0 0 / .55); /* the One Dark Pro look inherits these: they read --ink / --surface */
   /* dark accent: a calm sage-lime (HSL S ≈ 38 %), not the neon of the Signal wash — bars and primary buttons use it */
   --accent: #a9bd6a; --accent-hover: #b5c67f; --accent-pressed: #c1cf94; --accent-ink: #a9bd6a;
   --on-accent-hover: #12130f; --on-accent-pressed: #12130f;
@@ -129,8 +133,9 @@
 }
 /* No backdrop-filter, or the user asked for less transparency: glass falls back to an opaque surface.
    `:root[data-scheme]` (and `[data-look]`, for the One Dark Pro look) matches the dark blocks' weight, so the fallback wins in every scheme. */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root, :root[data-scheme], :root[data-scheme][data-look] { --glass: var(--surface-2); --glass-ctl: var(--surface); } }
-@media (prefers-reduced-transparency: reduce) { :root, :root[data-scheme], :root[data-scheme][data-look] { --glass: var(--surface-2); --glass-ctl: var(--surface); --glass-blur: none; } }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root, :root[data-scheme], :root[data-scheme][data-look] { --glass: var(--surface-2); --glass-ctl: var(--surface); --lg-rimw: 0px; --lg-rim: 100%; --lg-inner: 100%; --lg-blur: none; } }
+@media (prefers-reduced-transparency: reduce) { :root, :root[data-scheme], :root[data-scheme][data-look] { --glass: var(--surface-2); --glass-ctl: var(--surface); --glass-blur: none; --lg-rimw: 0px; --lg-rim: 100%; --lg-inner: 100%; --lg-blur: none; } }
+@media (prefers-contrast: more) { :root, :root[data-scheme], :root[data-scheme][data-look] { --lg-rimw: 0px; --lg-rim: 100%; --lg-inner: 100%; --lg-blur: none; } }
 
 /* Respect users who prefer less motion — collapse all animation/transition to instant. */
 @media (prefers-reduced-motion: reduce) {

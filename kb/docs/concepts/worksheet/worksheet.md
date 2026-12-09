@@ -29,6 +29,7 @@ Data sits on top; view controls sit on the chart ([design/layout.md](../../refer
    - sort picker · Format · Analytics · Refresh · **Full screen** · Export · sheet actions (icon buttons with tooltips and `aria-label`s). **Format** (brush icon) and **Analytics** also carry a text label from 1280 px up, icons only below (`VIEW_LABEL_MIN_WIDTH`). Importing a workbook is in the Export menu ("Import workbook…"), not in the bar.
 
    Below the view bar come the Format card, the result notice and the chart. Full screen and print: [layout.md](../../reference/design/layout.md#full-screen--print).
+   On a vertical bar / stacked / line / area / combo the chart carries one more control: a drag handle on the plot's left edge that sets the width of the Y-axis labels (arrow keys ±16px, double-click = automatic; saved with the worksheet — [D193](../../decisions/decisions-chart-polish.md#d193--the-y-axiss-width-is-dragged-on-the-chart), [worksheet-charts.md](worksheet-charts.md)).
 
 ### Worksheet chrome (P23)
 
@@ -41,7 +42,7 @@ Data sits on top; view controls sit on the chart ([design/layout.md](../../refer
   - **Aggregate Measures** (Tableau's Analysis menu) — ticked: measures are aggregated per group. Unticked: one mark per source row ([Aggregate Measures off](#aggregate-measures-off)). Disabled, and ticked, on a chart type that can't draw it.
   - Fit and the toggles carry only a tick at the end of the row (radio-style for Fit); no icon, no extra text.
 - **Title and caption** under the view bar — click to edit, `Enter` saves, `Esc` cancels. Empty means the automatic one (the tab name, which follows a tab rename at once — the two always match both ways: renaming the tab replaces a title you had typed (`store.renameTab` clears `sheet.title`), and saving a new title renames the tab (an empty title only goes back to automatic; the title input holds up to 60 characters, the tab-name limit); "sum amount by customers.name · 2 filters"; a histogram says "distribution of orders.qty", a box plot "orders.qty by customers.country"). Printed too.
-- **Status bar** at the foot of the chart card: marks · "N × M table" (Table / Text; distinct from the notice line's "N result rows") · measures · the selection · `Updated hh:mm:ss`. The time is when the data was last read from ClickHouse; a cached result keeps the time it was fetched (`fetchCached` stamps `queriedAt`).
+- **Status bar** at the foot of the chart card: marks · "N × M table" (Table / Text; distinct from the notice line's "N result rows") · measures · the selection · `Updated hh:mm:ss`. The time is when the data was last read from ClickHouse; a cached result keeps the time it was fetched (`fetchCached` stamps `queriedAt`). While marks are selected, the **selection bar** takes the status line's slot (the same height, so the chart never moves; [D192](../../decisions/decisions-filters.md#d192--the-selection-is-a-list-of-marks-docked-in-a-bar-under-the-chart-replacing-the-card-at-the-click)): the status line is back when the selection clears.
 - **Print header** (`beginPrint`): title, caption, date range, filters, the notice, the update time and the print time. It also lists each calculated field the view uses, and those it refers to, as `Calculation: Name = formula` (cut at 200 characters; `data-notes.js`).
 
 ### Field pane

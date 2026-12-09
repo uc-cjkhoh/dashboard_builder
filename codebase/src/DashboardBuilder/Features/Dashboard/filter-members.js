@@ -2,7 +2,7 @@
 // As in Tableau's filter card a checked member is a SELECTED one in both modes: Include (`in`, or a single `=`) shows only the selected members; Exclude (`notin`, or a single `!=`) removes them,
 // and the card draws them struck through. A tick adds the member to the filter's own list, an untick takes it out; Include stays `in`, Exclude stays `notin`. With nothing selected the filter
 // restricts nothing: the card's "(All)" row is the one that is checked.
-import { selectionMarks, excludable } from "./selection-model.js";
+import { selectionMarks, excludable, selectionList, keepProblem } from "./selection-model.js";
 import { checkFilter } from "./filter-rules.js";
 import { markExcludeFilter, sameMarkExclude } from "./mark-exclude.js";
 
@@ -56,6 +56,7 @@ const sameField = (f, m) => f.db === m.db && f.table === m.table && f.column ===
  */
 export function selectionFilters(sel, action, own, categoryOf, max = Infinity) {
   if (action !== "keep" && action !== "exclude") return { ok: false, error: "Nothing to apply." };
+  if (selectionList(sel).length > 1) return multiFilters(sel, action, own, categoryOf, max);
   const all = selectionMarks(sel), marks = all.filter((m) => m.value != null);
   if (!marks.length) return { ok: false, error: "That mark has no value to filter by." };
   if (action === "exclude" && all.length > 1 && marks.length !== all.length) return { ok: false, error: "A mark with an empty value can't be excluded as a whole." }; // dropping the empty key would exclude more than the mark
@@ -78,6 +79,48 @@ export function selectionFilters(sel, action, own, categoryOf, max = Infinity) {
     } else {
       const f = { db: m.db, table: m.table, column: m.column, category, op: mode === "keep" ? "=" : "!=", value: v };
       if (checkFilter(f).state !== "ok") return { ok: false, error: `${m.name ?? "That value"} = ${m.text} can't be used as a filter.` };
+      added.push(f);
+    }
+  }
+  if (out.length + added.length > max) return { ok: false, error: `A view can have at most ${max} filters.` };
+  return { ok: true, filters: [...out, ...added] };
+}
+
+
+/**
+ * Keep only / Exclude on a selection of SEVERAL marks (D192). Exclude is exact for any set: each mark is excluded the way a single one is (a member list for one key, one `notmark` filter for
+ * several), folded in turn, so the first mark that can't be excluded stops all of them and nothing changes. Keep only writes one member list per key column holding every selected value; it
+ * is exact only when the marks are every combination of those values (`keepProblem`), otherwise it is refused with that sentence.
+ */
+function multiFilters(sel, action, own, categoryOf, max) {
+  const list = selectionList(sel).map(({ also, ...one }) => one);
+  if (action === "exclude") {
+    let cur = own;
+    for (const one of list) {
+      const r = selectionFilters(one, "exclude", cur, categoryOf, max);
+      if (!r.ok) return r;
+      cur = r.filters;
+    }
+    return { ok: true, filters: cur };
+  }
+  const problem = keepProblem(sel);
+  if (problem) return { ok: false, error: problem };
+  const rows = list.map(selectionMarks);
+  const out = own.slice(), added = [];
+  for (const m of rows[0]) {
+    const same = (k) => k.db === m.db && k.table === m.table && k.column === m.column;
+    const held = rows.map((r) => r.find(same));
+    if (held.some((k) => !k || k.value == null)) return { ok: false, error: "A mark with an empty value can't be kept." };
+    const values = [...new Set(held.map((k) => String(k.value)))], category = categoryOf(m.db, m.table, m.column);
+    if (m.kind === "text" || m.kind === "number") {
+      const at = out.findIndex((f) => sameField(f, m) && memberMode(f) === "keep");
+      if (at >= 0) { out[at] = { ...out[at], ...tickPatch("keep", values) }; delete out[at].value; }
+      else added.push({ db: m.db, table: m.table, column: m.column, category, ...tickPatch("keep", values) });
+    } else if (values.length > 1) {
+      return { ok: false, error: `${m.name ?? "That field"} can't keep several values at once.` };
+    } else {
+      const f = { db: m.db, table: m.table, column: m.column, category, op: "=", value: values[0] };
+      if (checkFilter(f).state !== "ok") return { ok: false, error: `${m.name ?? "That value"} = ${held[0].text} can't be used as a filter.` };
       added.push(f);
     }
   }

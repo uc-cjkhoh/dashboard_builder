@@ -18,6 +18,9 @@
                 <div class="ws-chart" id="ws-chart"></div>
                 @* status bar: marks · rows × columns · measures · selection (toggled via `hidden`). *@
                 <p class="ws-statusbar" id="ws-statusbar" role="status" aria-live="polite" hidden></p>
+                @* The selection bar (D192): the marks the user clicked and what to do with them. Shares the status line's slot (same height), so selecting never moves the chart; toggled via `hidden`. *@
+                <div class="ws-selbar" id="ws-selbar" role="group" aria-label="Selected marks" hidden></div>
+                <span class="ws-selbar__live" id="ws-selbar-live" role="status" aria-live="polite"></span>
             </div>
         </div>
     </div>

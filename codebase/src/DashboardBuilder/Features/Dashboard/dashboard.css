@@ -163,24 +163,22 @@
 }
 .ws-select__btn:hover { background: var(--surface-2); }
 .ws-select .iconbtn:hover { color: var(--accent); background: transparent; }
-/* The clicked mark as a card at the click (D180, D184, D190), laid out like Tableau's mark tooltip: the dimension values of the mark (field then value) with a ✕ in the corner, then a footer of actions for the whole mark. Fixed to the window (placed in dashboards.js placeSelectionCard); the page behind keeps its layout.
-   One inset all round (--s4) on the rows and the footer; the rows leave room on the right for the ✕. */
-.ws-select--card { position: fixed; z-index: 30; display: grid; gap: 0; width: 320px; max-width: calc(100vw - 2 * var(--s4)); padding: 0; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--elev-8); color: var(--ink); font-size: var(--fs-body); }
-.ws-select--card :is(.ws-select__rows, .ws-select__foot) { padding: var(--s4); }
-.ws-select--card .ws-select__close { position: absolute; top: var(--s1); right: var(--s1); } /* the ✕ sits in the corner of the values, like a tooltip's: no header row */
-.ws-select--card .ws-select__rows { padding-right: calc(var(--s4) + var(--s6)); } /* a value never runs under the ✕ */
-.ws-select__rows { display: grid; gap: var(--s2); }
-.ws-select__what { display: flex; align-items: baseline; gap: var(--s2); min-width: 0; } /* one line per value: field (muted) then value (bold) */
-.ws-select__field { flex: 0 1 auto; max-width: 50%; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-select__field:only-child { flex: 1 1 auto; max-width: none; color: inherit; font-weight: 600; } /* a mark with no named field: its label is the whole line */
-.ws-select__value { flex: 1 1 0; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.ws-select__foot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); border-top: 1px solid var(--line); }
-.ws-select__foot > :last-child:nth-child(odd) { grid-column: 1 / -1; } /* a lone last action takes the full width, so the grid stays square on both sides */
-.ws-select--card .ws-select__btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); min-height: var(--ctl-h); height: auto; padding: var(--s1) var(--s2); color: var(--ink); background: var(--surface); border-color: var(--line-2); }
-.ws-select--card .ws-select__btn:hover { background: var(--surface-2); }
-.ws-select--card .ws-select__btn:disabled { color: var(--ink-3); background: var(--surface); cursor: not-allowed; }
-.ws-select--card .ws-select__btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.ws-select__foot:empty { display: none; }
+
+/* Hover cards (D191) — the mark tooltip (ECharts, class `hcard hcard--chart`, `ws-tip` too with Command buttons) wears the Traffic Health card's Liquid Glass: a slab of clear glass (the box, padded out by --lg-rimw) with a plate set into it (::after) that every piece of text sits on, so contrast never depends on what is behind. Tokens and solid fallbacks: core.css `--lg-*`. Light styling: no boxes or pills inside; sections split by single hairlines. */
+.hcard { isolation: isolate; box-sizing: border-box; padding: var(--lg-rimw); color: var(--ink); font-size: var(--fs-body); line-height: 1.45;
+  background: color-mix(in srgb, var(--surface) var(--lg-rim), transparent); border: 1px solid transparent;
+  border-radius: calc(var(--r) + var(--s2)); /* design-lint-ignore: the slab's corner is concentric with the plate's (--r) */
+  box-shadow: var(--lg-shadow); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); }
+.hcard:empty { display: none !important; } /* ECharts makes its tooltip box empty and in flow before the first hover: with a glass box's padding it would add a scrollbar to the chart pane, which then jumps away on the first hover */
+.hcard:not(:empty)::before { content: ""; position: absolute; inset: -1px; padding: 2px; border-radius: inherit; pointer-events: none; /* a 2px specular ring, lit top-left / bottom-right over a faint hairline */
+  background: linear-gradient(135deg, var(--lg-hi) 0%, transparent 30%, transparent 70%, color-mix(in srgb, var(--lg-hi) 75%, transparent) 100%), color-mix(in srgb, var(--line) 55%, transparent);
+  -webkit-mask: linear-gradient(var(--ink) 0 0) content-box, linear-gradient(var(--ink) 0 0); -webkit-mask-composite: xor; mask: linear-gradient(var(--ink) 0 0) content-box exclude, linear-gradient(var(--ink) 0 0); }
+.hcard:not(:empty)::after { content: ""; position: absolute; inset: var(--lg-rimw); z-index: -1; border-radius: var(--r); pointer-events: none;
+  background: color-mix(in srgb, var(--surface) var(--lg-inner), transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 60%, transparent), inset 0 1px 0 color-mix(in srgb, var(--lg-hi) 80%, transparent), 0 0 8px color-mix(in srgb, var(--ink) 12%, transparent); }
+/* ECharts paints its tooltip box inline (background, border, padding, radius, shadow): the class has to out-rank it. The text sits --s4 from the plate's edge. */
+.hcard.hcard--chart { padding: calc(var(--lg-rimw) + var(--s2)) calc(var(--lg-rimw) + var(--s4)) !important; border-color: transparent !important;
+  background-color: color-mix(in srgb, var(--surface) var(--lg-rim), transparent) !important; border-radius: calc(var(--r) + var(--s2)) !important; box-shadow: var(--lg-shadow) !important; } /* design-lint-ignore: concentric radius, as .hcard */
 
 /* Drill hierarchy: the Drill-down lane's level pills, plus a breadcrumb bar (under the shelves)
    showing the descent with drill-up. Amber (--warn-*) reads as navigational — distinct from the blue
@@ -403,7 +401,7 @@
 
 /* The chart card: view-control head, optional result notice, then the chart pane (scrolls on its own).
    Not overflow-clipped, so the head's menus can extend past the card. */
-.ws-chart-card { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface);
+.ws-chart-card { container: wscard / inline-size; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface);
   border: 1px solid var(--line); box-shadow: var(--elev-2); }
 .ws-chart { position: relative; flex: 1; min-height: 0; overflow: auto; padding: var(--s4); }
 /* A result fresh from ClickHouse fades in (ECharts animates its own canvas). */
@@ -456,6 +454,8 @@
 /* The library needs a definitely-sized host; fill the chart pane inside its padding. --chart-min-w /
    --chart-min-h (chart.js, chartFit) keep a slot per category; past that, the pane scrolls. */
 .ws-chart-canvas { position: absolute; inset: var(--s4); min-width: var(--chart-min-w, 0px); min-height: max(240px, var(--chart-min-h, 0px)); }
+/* The Y-axis width handle (Core/resizer.js look: 6px strip, accent line on hover / focus / drag); placed by chart.js over the plot's left edge. */
+.ws-axis-resizer { position: absolute; z-index: 2; touch-action: none; }
 .ws-kpi-row { display: flex; flex-wrap: wrap; gap: var(--s4); align-items: stretch; justify-content: center; height: 100%; }
 .ws-kpi { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; min-width: 120px; }
 /* KPI sparkline: inline SVG trend under the headline number, brand-accented. */
@@ -585,6 +585,7 @@
   .app, .worksheet, .ws-main, .view--worksheet { display: block; height: auto; overflow: visible; }
   .ws-chart-card { border: 0; box-shadow: none; break-inside: avoid; }
   .ws-chart-notice { display: none; }
+  .ws-axis-resizer { display: none; }
   .ws-print-head { display: block; margin-bottom: 8mm; color: var(--print-ink); }
   .ws-print-head__title { margin: 0 0 2mm; font-size: 18pt; }
   .ws-print-head__line { margin: 0; font-size: 9pt; }
@@ -632,9 +633,26 @@
 .ws-titleblock__btn.is-auto.ws-titleblock__caption p { font-style: italic; }
 .ws-titleblock__input.ws-titleblock__title { font-size: var(--fs-title); font-weight: 600; height: 40px; width: min(480px, 100%); }
 .ws-titleblock__input.ws-titleblock__caption { font-size: var(--fs-body); height: 24px; width: min(640px, 100%); }
-.ws-statusbar { flex: none; margin: 0; padding: var(--s1) var(--s4) var(--s2); font-size: var(--fs-body); color: var(--ink-3);
-  border-top: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media print { .ws-statusbar, .ws-titleblock { display: none !important; } }
+.ws-statusbar { box-sizing: content-box; flex: none; margin: 0; padding: 0 var(--s4); height: calc(var(--ctl-h) + var(--s2)); line-height: calc(var(--ctl-h) + var(--s2)); font-size: var(--fs-body); color: var(--ink-3);
+  border-top: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* the same height as the selection bar below, so selecting a mark never moves the chart */
+/* The selection bar (D192): docked under the chart in the status line's slot. How many marks and which values on the left; Keep only / Exclude / View data and the sheet's actions, then ✕, on the right. Its row keeps the old chip's root class `ws-select` (tests and callers look for it), present only while something is selected. */
+.ws-selbar { box-sizing: content-box; flex: none; display: flex; align-items: center; margin: 0; padding: 0 var(--s4); height: calc(var(--ctl-h) + var(--s2)); border-top: 1px solid var(--line);
+  background: var(--surface-2); color: var(--ink); font-size: var(--fs-body); }
+.ws-selbar .ws-select { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; gap: var(--s2); padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; } /* the chip's base look is not wanted here: the bar is the surface */
+.ws-selbar__count { flex: none; font-weight: 600; }
+.ws-selbar__what { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); } /* the full text is its title */
+.ws-selbar__acts { flex: none; display: flex; align-items: center; gap: var(--s2); }
+.ws-selbar__btn { gap: var(--s1); padding: 0 var(--s2); white-space: nowrap; }
+.ws-selbar__btn[aria-disabled="true"] { color: var(--ink-3); cursor: not-allowed; }
+.ws-selbar__btn[aria-disabled="true"]:hover { background: var(--btn-fill) !important; outline: 0 !important; } /* a command the marks can't take does not light up (it still explains itself when pressed) */
+.ws-selbar__clear { flex: none; }
+/* Narrow is the CARD's width (the sidebar and field pane take their share of the window): labels go first, then the count, and the actions may shrink (clip) but the ✕ always stays. */
+.ws-selbar__acts { min-width: 0; overflow: hidden; }
+@container wscard (max-width: 640px) { .ws-selbar__label { display: none; } .ws-selbar__btn { padding: 0; width: var(--ctl-h); } }
+@container wscard (max-width: 860px) { .ws-selbar .ws-select:is([data-n="4"], [data-n="5"]) .ws-selbar__label { display: none; } .ws-selbar .ws-select:is([data-n="4"], [data-n="5"]) .ws-selbar__btn { padding: 0; width: var(--ctl-h); } } /* a link and a parameter action beside the three */
+@container wscard (max-width: 320px) { .ws-selbar { padding: 0 var(--s2); } .ws-selbar .ws-select, .ws-selbar__acts { gap: var(--s1); } .ws-selbar__count { display: none; } }
+.ws-selbar__live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the announcement of the selection (a polite live region that only changes when the selection does) */
+@media print { .ws-statusbar, .ws-selbar, .ws-titleblock { display: none !important; } }
 
 /* The loading line carries a Cancel button. */
 .ws-loading { display: flex; align-items: center; gap: var(--s2); }
@@ -881,7 +899,7 @@ body.is-resizing-y { cursor: ns-resize; user-select: none; }
 
 /* The tooltip's command buttons (Format → Command buttons): a row under the tooltip text, the selection chip's own buttons. */
 .ws-tip__cmds { display: flex; gap: var(--s2); margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--line); }
-.ws-tip__cmds .ws-select__btn { white-space: nowrap; }
+.ws-tip__cmds .ws-select__btn { white-space: nowrap; background: transparent; }
 .ws-tip__cmds .ws-select__btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 /* An icon-only button in a flyout editor is centred both ways: core's `.btn:has(> .icon:first-child)` pads an icon that leads a label (8px before, 16px after), which pushed a lone icon 4px left of centre. */

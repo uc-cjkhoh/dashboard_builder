@@ -11,6 +11,7 @@ import { toggle, makeButton, toast, fieldError, confirmDestructive, copyText } f
 import { isLive, liveFrames } from "../Core/live.js";
 import { LIMITS, number, percent, percentLabel, isFraction, PERCENT_MESSAGE, DEFAULT_PERCENTILE } from "../Core/validate.js";
 import { aggsFor, checkAdd, checkFilter, viewCounts, withCategories, opsFor, OP_LABELS } from "./filter-rules.js";
+import { axisWidthOf } from "./axis-width-model.js";
 import { freshSheet, entities, relationships, activeWorksheet, isWorksheetActive, updateSheet, bus, defaultFormat, defaultMarks, sharedFilters, metaOf, nameOf, setFieldMeta, emptySheet, parameters, updateParameter, hierarchies, palettes, setPalettes, calculations, worksheets, addCalculation, removeCalculation, renameTab } from "../Core/store.js";
 import { checkValue, paramTypeFor } from "../Core/parameters-model.js";
 import { exportChart, hasChartInstance, sizeChart, focusSeries } from "./chart.js";
@@ -31,7 +32,7 @@ import { wireEdgeResize, heightStore } from "../Core/edge-resize.js";
 import { PRESET_CHOICES, COMPARE_CHOICES, COMPARE_TYPES, newPeriod, resolveRange, compareRange, rangeLabel, withLatest, refreshedLatest, anchorLabel } from "./period-model.js";
 import { newFilter, caseMiss, caseMissText, conflictFor } from "./filter-hints.js";
 import { memberMode, memberValues, isTicked, withTicked, isAll, matchesSearch, tickPatch, selectionFilters } from "./filter-members.js";
-import { selectionMarks, shortName, makeSelection, excludable, sameMarks } from "./selection-model.js";
+import { makeSelection, excludable, selectionList, toggleMark, isOnlyMark, selectionSummary, keepProblem, SELECTION_MARKS_MAX } from "./selection-model.js";
 import { CF_MODE_CHOICES, CF_SCALE_CHOICES, CF_OP_CHOICES, CF_TONE_CHOICES, CF_MAX_RULES, measureKey, emptyRule, newRule, nextConditional, totalsGate, totalsDrawn, totalCombinable, TOTALS_NOTE } from "./conditional-model.js";
 import { templateError, buildActionUrl, applyParamAction, MAX_LABEL, MAX_TEMPLATE } from "./action-model.js";
 import { DATE_PART_CHOICES, stepPart } from "./date-parts.js";
@@ -242,7 +243,7 @@ export function initDashboards() {
     interactive: true, onSelect: toggleSelection, onTooltipCommand: tooltipCommand, takePin: takeTooltipPin, onDrill: (raw) => drillDown(raw), onLegend: legendClick, legendFocus: () => legendFocus,
     onTooltipFields: (sheet, list) => setTooltipCat(sheet, list), onLabelFields: (sheet, list) => setLabelCat(sheet, list), onMemberColors: (sheet, field, members) => setMemberState(sheet, field, members), onMemberShapes: (sheet, field, members) => setShapeState(sheet, field, members), onColourScale: (sheet, scale) => noteColourScale(sheet, scale),
     onCollapse: (axis, key, valid) => collapseHeader(axis, key, valid), onCollapseAll: (mode, rowKeys, colKeys) => collapseAll(mode, rowKeys, colKeys),
-    onColumn: (key, patch) => setColumn(key, patch),
+    onColumn: (key, patch) => setColumn(key, patch), onAxisWidth: (sheet, px) => setAxisWidth(sheet, px),
     statusBar: setStatusBar, notices: sharedNote,
   });
   const runChart = () => sheetView.run();
@@ -780,10 +781,9 @@ export function initDashboards() {
 
   function renderShelves() {
     analyticsDrop = null;
-    const heldFk = document.activeElement?.closest?.(".ws-select--card") ? document.activeElement.dataset.fk : null; // a card control that had focus gets it back after the rebuild
-    document.querySelector(".ws-select--card")?.remove(); // the card lives in the worksheet view, outside the shelves (their glass backdrop would make a fixed card relative to them)
+    const heldFk = document.activeElement?.closest?.("#ws-selbar") ? document.activeElement.dataset.fk : null; // a bar control that had focus gets it back after the rebuild
     const dash = activeWorksheet();
-    if (!dash) return;
+    if (!dash) { renderSelectionBar(null, null, null); return; }
     const s = dash.sheet;
     if (s.period?.anchor === "latest" && !latestChecked.has(dash.id)) { latestChecked.add(dash.id); readLatest(dash, s.period); } // a saved day may be stale
     withCategories(s.filters, categoryOf);
@@ -825,11 +825,7 @@ export function initDashboards() {
     if (isDrillActive(s)) children.push(drillChip(dash, s));  // breadcrumb + drill-up
     if (s.pages) children.push(pagesControl(dash, s));        // page/animate control
     shelvesEl.replaceChildren(...children);
-    if (s.selection) { // click-to-filter selection card (gone once Keep only / Exclude is chosen: the choice becomes saved filters and clears the selection, D188): fixed to the window, placed once it is in the page (it needs its own size)
-      const card = selectionChip(dash, s);
-      document.getElementById("worksheet-view").append(card);
-      placeSelectionCard(card, s.selection.at, heldFk);
-    }
+    renderSelectionBar(dash, s, heldFk); // the selection bar under the chart (D192)
 
     const viewbar = el("div", "ws-viewbar");
     const vbRight = el("div", "ws-viewbar__group ws-viewbar__group--right");
@@ -862,87 +858,88 @@ export function initDashboards() {
     shownFor = dash.id;
   }
 
-  // Put the selection card beside the click, inside the window: 12px off the cursor, flipped to the other side where it would run out of the window. No click (a legend, a tooltip
-  // button): under the top edge of the chart. Esc, pressed inside the card, clears the selection. `heldFk`: the control to focus again after a rebuild.
-  function placeSelectionCard(card, at, heldFk) {
-    const M = 8, GAP = 12, w = card.offsetWidth, h = card.offsetHeight, vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-    const rect = chartEl.getBoundingClientRect();
-    const x = at ? (at.x + GAP + w + M > vw ? at.x - GAP - w : at.x + GAP) : rect.left + (rect.width - w) / 2;
-    const y = at ? (at.y + GAP + h + M > vh ? at.y - GAP - h : at.y + GAP) : rect.top + 16;
-    card.style.left = `${Math.round(Math.min(Math.max(M, x), Math.max(M, vw - w - M)))}px`;
-    card.style.top = `${Math.round(Math.min(Math.max(M, y), Math.max(M, vh - h - M)))}px`;
-    if (heldFk) card.querySelector(`[data-fk="${heldFk}"]`)?.focus({ preventScroll: true });
-  }
+  // Esc clears the selection (the highlight and its bar) from the chart, the page or the bar itself, one thing at a time: a pinned or hovered tooltip, an open menu or dialog takes that Esc first
+  // (it closes), and the selection goes with the next one. Listening in the capture phase reads that state before the tooltip's own handler closes it.
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || e.defaultPrevented || !document.activeElement?.closest?.(".ws-select--card")) return; // only from inside the card: Esc elsewhere keeps closing what it closed (a tooltip pin, a menu)
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    const a = document.activeElement;
+    if (a && a !== document.body && !a.closest?.("#ws-selbar, #ws-chart")) return; // a control elsewhere keeps its own Esc
     const dash = activeWorksheet();
-    if (!dash?.sheet.selection || document.querySelector("dialog[open]")) return;
+    if (!dash?.sheet.selection || document.querySelector("dialog[open], .ctx-menu, #ws-toolfly:not([hidden])")) return; // an open dialog, menu or tool flyout takes this Esc
+    const tip = document.querySelector(".ws-tip"), shown = tip && tip.textContent.trim() && getComputedStyle(tip).visibility !== "hidden" && getComputedStyle(tip).opacity !== "0";
+    if (shown) return; // the tooltip (a pinned one with its buttons) closes first
     dash.sheet.selection = null; legendFocus = null; commit(dash, dash.sheet);
-  });
+  }, true);
 
-  // --- click-to-filter selection card --------------------------------
-  // The mark the user clicked, as a card at the click (D180, D184): the dimension values the mark holds as one short "field value" line each (Region East, Quarter Q2), then ONE
-  // Keep only / Exclude for the mark as a whole (the words and the pressed state say which, not colour alone: all values apply together, never one by one) and the sheet's
-  // actions. No View data here: it lives in the Export menu and the tooltip. A selection with no click position (a legend click, a tooltip button) sits under the top edge of the
-  // chart instead. Choosing Keep only / Exclude turns the mark into ordinary saved filters (a checklist card in the Filters flyout) and the card goes for good; Esc (inside the card) or ✕ clears the highlight (D188).
-  function selectionChip(dash, s) {
-    const sel = s.selection;
-    const wrap = el("div", "ws-select ws-select--card");
-    wrap.setAttribute("role", "group"); wrap.setAttribute("aria-label", "Selected mark");
+  // --- the selection bar ----------------------------------------------
+  // The marks the user clicked (D192), docked in the status line under the chart so nothing floats over the data and the chart never moves: the bar takes the status line's slot, which keeps
+  // the height of either. A click selects one mark (a second click on it clears); Ctrl / Cmd / Shift adds or removes a mark. Left: how many marks and which values. Right: Keep only / Exclude
+  // for the marks as a whole (the words and the pressed state say which, never colour alone), View data and the sheet's actions for ONE mark, then ✕. Choosing Keep only / Exclude turns the
+  // marks into ordinary saved filters and the selection goes (D188); Esc or ✕ clears the highlight. What can't run stays in place (aria-disabled) and says why when pressed.
+  function renderSelectionBar(dash, s, heldFk) {
+    const barEl = document.getElementById("ws-selbar");
+    if (!barEl) return;
+    const sel = s?.selection ?? null;
+    const live = document.getElementById("ws-selbar-live"), said = sel ? (() => { const m = selectionSummary(sel); return `${m.title} selected: ${m.text}`; })() : "";
+    if (live && live.textContent !== said) live.textContent = said; // announced when the selection changes, not each time the bar is redrawn
+    barEl.replaceChildren();
+    toggle(barEl, Boolean(sel));
+    syncStatusBar();
+    if (!sel) return;
+    const list = selectionList(sel), many = list.length > 1, sum = selectionSummary(sel);
     const clear = iconButton("close", "Clear selection");
-    clear.classList.add("ws-select__close");
+    clear.classList.add("ws-selbar__clear");
     clear.dataset.fk = "clear";
     clear.addEventListener("click", () => { s.selection = null; legendFocus = null; commit(dash, s); });
-    const rows = el("div", "ws-select__rows");
-    const marks = selectionMarks(sel);
-    const btn = (label, glyph, onClick, fk) => {
-      const b = makeButton(label, "ws-select__btn");
-      b.prepend(icon(glyph, { size: 14 }));
+    // A command the marks can't take stays pressable: it explains itself (aria-disabled, never `disabled`, so it keeps the focus and the keyboard reaches the reason).
+    const act = (label, glyph, onClick, fk, reason = null) => {
+      const b = makeButton("", "btn ws-selbar__btn");
+      b.append(icon(glyph, { size: 14 }), el("span", "ws-selbar__label", label));
       b.dataset.fk = fk;
-      b.addEventListener("click", onClick);
+      b.setAttribute("aria-label", label); // the label hides at narrow widths
+      if (reason) { b.setAttribute("aria-disabled", "true"); b.title = reason; b.addEventListener("click", () => toast(reason, "info")); }
+      else { b.title = label; b.addEventListener("click", onClick); }
       return b;
     };
-    for (const m of marks) {
-      const what = el("div", "ws-select__what");
-      const fieldEl = el("span", "ws-select__field", shortName(m, marks) ?? sel.label); // "region", not "orders.region": the card is a quick read
-      fieldEl.title = m.name ?? sel.label;
-      what.append(fieldEl, ...(m.name ? [el("span", "ws-select__value", m.text)] : []));
-      rows.append(what);
-    }
-    wrap.append(rows, clear); // the values on top, as in Tableau's mark tooltip, then the actions; no title (the values are the heading)
-    const foot = el("div", "ws-select__foot");
-    foot.append(btn("Keep only", "check", () => applySelection(dash, s, "keep"), "keep"), btn("Exclude", "close", () => applySelection(dash, s, "exclude"), "exclude"));
-    const exclude = foot.lastElementChild;
-    if (!excludable(sel)) { exclude.disabled = true; exclude.title = "Exclude needs each value of the mark to be text, a whole number or true / false."; }
+    const acts = el("div", "ws-selbar__acts");
+    const keepReason = keepProblem(sel);
+    const exclReason = list.every((x) => excludable(x)) ? null : "Exclude needs each value of the marks to be text, a whole number or true / false.";
+    acts.append(
+      act("Keep only", "check", () => applySelection(dash, s, "keep"), "keep", keepReason),
+      act("Exclude", "close", () => applySelection(dash, s, "exclude"), "exclude", exclReason));
+    if (!many) acts.append(act("View data", "eye", () => viewData(dash, s, true), "data")); // the rows of one mark: the server reads a mark's keys together (AND), not several marks (OR)
     // URL action: open the sheet's link for the selected value (new tab, noopener, https only).
-    if (s.urlAction && !templateError(s.urlAction.template)) {
-      const go = makeButton(`${s.urlAction.label} ↗`, "ws-select__btn ws-select__link");
-      go.prepend(icon("link", { size: 14 }));
-      const r = buildActionUrl(s.urlAction.template, sel.value);
-      go.title = r.url ?? r.error;
-      go.addEventListener("click", () => {
+    if (!many && s.urlAction && !templateError(s.urlAction.template)) {
+      const go = act(`${s.urlAction.label} ↗`, "link", () => {
         const now = buildActionUrl(s.urlAction.template, sel.value);
         if (now.error) { toast(now.error, "danger"); return; }
         window.open(now.url, "_blank", "noopener,noreferrer");
-      });
-      foot.append(go);
+      }, "link");
+      go.classList.add("ws-select__link");
+      const r = buildActionUrl(s.urlAction.template, sel.value);
+      go.title = r.url ?? r.error;
+      acts.append(go);
     }
     // Parameter action: write the selected value into the sheet's parameter (checked like any edit).
-    const pa = s.paramAction && parameters.find((p) => p.id === s.paramAction.param);
+    const pa = !many && s.paramAction && parameters.find((p) => p.id === s.paramAction.param);
     if (pa) {
-      const set = makeButton(`Set ${pa.name}`, "ws-select__btn ws-select__param");
-      set.prepend(icon("param", { size: 14 }));
-      set.title = `Set the parameter ${pa.name} to ${sel.value}`;
-      set.addEventListener("click", () => {
+      const set = act(`Set ${pa.name}`, "param", () => {
         const r = applyParamAction(s.paramAction, parameters, sel.value);
         if (!r.ok) { toast(r.error, "danger"); return; }
         updateParameter(r.id, { value: r.value });
         toast(`${r.name} set to ${r.value}.`, "info");
-      });
-      foot.append(set);
+      }, "param");
+      set.classList.add("ws-select__param");
+      set.title = `Set the parameter ${pa.name} to ${sel.value}`;
+      acts.append(set);
     }
-    wrap.append(foot);
-    return wrap;
+    const what = el("span", "ws-selbar__what", sum.text);
+    what.title = sum.text;
+    const row = el("div", "ws-select"); // the chip's old root class, present only while something is selected
+    row.dataset.n = String(acts.children.length); // how many actions: the narrow-card rules hide labels sooner for more
+    row.append(el("span", "ws-selbar__count", sum.title), what, acts, clear);
+    barEl.append(row);
+    if (heldFk) barEl.querySelector(`[data-fk="${heldFk}"]`)?.focus({ preventScroll: true });
   }
 
   // --- drill-down hierarchy ------------------------------------------
@@ -1293,9 +1290,14 @@ export function initDashboards() {
     lastCached = Boolean(result?.cached);
     lastRowsOf = result?.rows ? { sheetId: s?.id, rows: result.rows } : null; // the measure filter's range slider reads its span from here
     lastQueriedAt = result?.queriedAt ?? null; // a query that is starting, failed or was cancelled has no update time
-    if (!result) { bar.replaceChildren(); toggle(bar, false); return; }
+    if (!result) { bar.replaceChildren(); syncStatusBar(); return; }
     bar.textContent = [statusText(s, result), updatedText(lastQueriedAt)].filter(Boolean).join(" · ");
-    toggle(bar, true);
+    syncStatusBar();
+  }
+  // The status line and the selection bar share one slot under the chart (same reserved height): the bar shows while something is selected, the status line otherwise (when it has text).
+  function syncStatusBar() {
+    const bar = document.getElementById("ws-statusbar"), selbar = document.getElementById("ws-selbar");
+    if (bar) toggle(bar, Boolean(bar.textContent) && !(selbar && !selbar.hidden));
   }
 
   // --- presentation: full screen + print ------------------------------
@@ -3247,6 +3249,16 @@ export function initDashboards() {
   }
   // Every edit goes through commit() → worksheet:changed → renderShelves + runChart (a live tick of a Marks control, isLive(): runChart only, so the flyout stays put — D174).
   const commit = (dash, sheet) => updateSheet(dash.id, sheet, { live: isLive() });
+  // The Y axis's width, dragged on the chart (D193): a whole px saved in the sheet's format, or null for automatic (the key is dropped).
+  // The active worksheet's own sheet (the view draws from a pruned copy) and a full redraw, not a live tick: the Format panel is rebuilt, so its next change starts from the new format.
+  const setAxisWidth = (_drawn, px) => {
+    const dash = activeWorksheet();
+    if (!dash || !isWorksheetActive() || (px !== null && axisWidthOf({ yAxisWidth: px }) === null)) return;
+    const f = { ...dash.sheet.format };
+    if (px === null) delete f.yAxisWidth; else f.yAxisWidth = px;
+    dash.sheet.format = f;
+    updateSheet(dash.id, dash.sheet);
+  };
 
   // A legend click highlights that item (a second click clears it); on a legend that lists a dimension's members
   // (`field` + `raw`) it also selects the member, so the selection bar offers Keep only / Exclude (the click-to-filter path).
@@ -3267,8 +3279,9 @@ export function initDashboards() {
     }
   }
 
-  // Toggle the click selection: a fresh click selects (a highlight with its card); clicking the
-  // already-selected value clears it. Keep only / Exclude are chosen from the selection card and become saved filters (D188).
+  // The click selection (D192). A plain click selects that mark (a highlight with its bar) or, on the one mark already selected, clears it; clicking another mark of a several-mark selection
+  // makes it the only one. Ctrl / Cmd / Shift adds the mark, or takes it out when it is already in (marks of other key columns replace the selection). Keep only / Exclude are chosen from
+  // the selection bar and become saved filters (D188). A plain click also pins the tooltip in Responsive mode; adding a mark does not.
   function toggleSelection(dimField, rawValue, info = null) {
     const dash = activeWorksheet();
     if (!dash) return;
@@ -3277,7 +3290,11 @@ export function initDashboards() {
     const s = dash.sheet;
     const cur = s.selection;
     const next = markSelection(dimField, rawValue, s, info);
-    if (cur && sameMarks(cur, next)) { // the same mark again clears it (the same value on another row of a two-key mark is another mark)
+    if (info?.add && cur) {
+      const r = toggleMark(cur, next);
+      if (r.full) { toast(`A selection holds at most ${SELECTION_MARKS_MAX} marks.`, "info"); return; }
+      s.selection = r.selection;
+    } else if (cur && isOnlyMark(cur, next)) { // the same mark again clears it (the same value on another row of a two-key mark is another mark)
       s.selection = null;
     } else {
       s.selection = next;
@@ -3291,7 +3308,7 @@ export function initDashboards() {
     const fmtCat = makeCategoryFormatter(s.format ?? defaultFormat());
     const textOf = (f, raw) => labelOf(metaOf(f), raw, fmtCat);
     const others = (info?.marks ?? []).map((m) => ({ db: m.field.db, table: m.field.table, column: m.field.column, name: nameOf(m.field), value: m.raw, text: textOf(m.field, m.raw), kind: compareKind(m.field, m.raw) }));
-    return makeSelection({ db: dimField.db, table: dimField.table, column: dimField.column, value: rawValue, kind: compareKind(dimField, rawValue) }, nameOf(dimField), textOf(dimField, rawValue), others, info?.at ?? null); // the card lists every key of the mark, at the click (D180)
+    return makeSelection({ db: dimField.db, table: dimField.table, column: dimField.column, value: rawValue, kind: compareKind(dimField, rawValue) }, nameOf(dimField), textOf(dimField, rawValue), others); // the bar names every key of the mark, at the click (D180)
   }
   // How a calculation can compare a mark key's value (a text or whole-number key becomes a member list, anything else a plain `=` / `!=`, D188): text, a whole number, true / false — else null.
   function compareKind(f, raw) {

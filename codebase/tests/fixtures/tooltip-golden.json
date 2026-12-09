@@ -14,7 +14,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">b</span><br><span style=\"display:inline-block;width:8px;height:8px;border-radius:8px;background:#123456;margin-right:8px\"></span><b>v:</b> 3",
   "series": [
@@ -36,7 +37,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">b</span><br><span style=\"display:inline-block;width:8px;height:8px;border-radius:8px;background:#123456;margin-right:8px\"></span><b>v:</b> 3",
   "series": [
@@ -59,7 +61,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "Sales <b>3</b>",
   "series": [
@@ -81,7 +84,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">b</span><br><span style=\"display:inline-block;width:8px;height:8px;border-radius:8px;background:#123456;margin-right:8px\"></span><b>v:</b> 3",
   "series": [
@@ -104,7 +108,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">b</span><br><span style=\"display:inline-block;width:8px;height:8px;border-radius:8px;background:#123456;margin-right:8px\"></span><b>v:</b> 3",
   "series": [
@@ -126,7 +131,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">b</span><br><span style=\"display:inline-block;width:8px;height:8px;border-radius:8px;background:#123456;margin-right:8px\"></span><b>v:</b> 3",
   "series": [
@@ -148,7 +154,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">b</span><br><span style=\"display:inline-block;width:8px;height:8px;border-radius:8px;background:#123456;margin-right:8px\"></span><b>v:</b> 3",
   "series": [
@@ -165,7 +172,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">a</span><br><b>v:</b> 3 (30%)",
   "series": [
@@ -181,7 +189,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "Share <b>3</b>",
   "series": [
@@ -197,7 +206,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">a</span><br><b>v:</b> 3 (30%)",
   "series": [
@@ -213,7 +223,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">a</span><br><b>x:</b> —<br><b>y:</b> —",
   "series": [
@@ -229,7 +240,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">v · a</span><br><b>x:</b> —<br><b>y:</b> —",
   "series": [
@@ -245,7 +257,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\"> · </span><br><b>—</b>",
   "series": [
@@ -260,7 +273,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">a</span><br><b>3</b>",
   "series": [
@@ -279,7 +293,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">a</span><br><b>3</b>",
   "series": [
@@ -295,7 +310,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\"></span><br>max —<br>Q3 —<br>median <b>—</b><br>Q1 —<br>min —",
   "series": [
@@ -311,7 +327,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">b</span><br><b>+3</b><br>running total 4",
   "series": [
@@ -330,7 +347,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">a</span><br><b>3</b> (33.3% of the first)",
   "series": [
@@ -345,7 +363,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "m: <b>4</b> of 10",
   "series": [
@@ -364,7 +383,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">b</span><br><b>m:</b> 3<br><b>Target:</b> 3 (100%)",
   "series": [
@@ -384,7 +404,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<span style=\"color:#6b6165\">b</span><br>25 → 35<br><b>Length:</b> 10",
   "series": [
@@ -400,7 +421,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": "<br><b>3</b>",
   "series": [
@@ -416,7 +438,8 @@
    "textStyle": {
     "color": "#1c1719",
     "fontFamily": "system-ui, sans-serif"
-   }
+   },
+   "className": "hcard hcard--chart"
   },
   "tip": null,
   "series": [
