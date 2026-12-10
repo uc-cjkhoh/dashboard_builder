@@ -40,8 +40,16 @@ public static class RequestRules
     private static readonly Regex HostName = new(
         @"^[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?(\.[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)*\.?$", RegexOptions.CultureInvariant);
     private static readonly HashSet<string> Ops = new(StringComparer.OrdinalIgnoreCase)
-        { "=", "!=", ">", ">=", "<", "<=", "in", "notin", "between", "contains", "startsWith", "endsWith", "top" }; // text match + top-N
+        { "=", "!=", ">", ">=", "<", "<=", "in", "notin", "between", "contains", "startsWith", "endsWith", "top", "isnull", "notnull", "condition" }; // text match, top-N, null tests, by-field condition
     private static RequestValidationException Bad(string message, string field) => new(message, field);
+    /// <summary>The filters that rank or test a column's members by an aggregate of another field (a bound subquery): top-N and by-field condition.</summary>
+    public static bool IsRanking(string? op) => string.Equals(op, "top", StringComparison.OrdinalIgnoreCase) || string.Equals(op, "condition", StringComparison.OrdinalIgnoreCase);
+    private static string RankWords(string? op) => string.Equals(op, "condition", StringComparison.OrdinalIgnoreCase) ? "by-field" : "top-N";
+    /// <summary>Comparison operators of a by-field condition (a Float64 bound against the aggregate).</summary>
+    public static readonly IReadOnlySet<string> ConditionOps = new HashSet<string>(StringComparer.Ordinal) { "=", "!=", ">", ">=", "<", "<=" };
+    /// <summary>Discrete date parts an `in` / `notin` filter can test, with the whole-number range each takes.</summary>
+    public static readonly IReadOnlyDictionary<string, (int Lo, int Hi)> FilterParts = new Dictionary<string, (int, int)>(StringComparer.Ordinal)
+        { ["year"] = (1900, 2300), ["quarterOfYear"] = (1, 4), ["monthOfYear"] = (1, 12), ["dayOfWeek"] = (1, 7), ["hourOfDay"] = (0, 23) };
 
     /// <summary>Null when the host is valid, else the user-facing reason (same text as validate.js).</summary>
     public static string? HostError(string? raw)
@@ -88,6 +96,13 @@ public static class RequestRules
                 break;
             case "contains" or "startswith" or "endswith":
                 if (string.IsNullOrWhiteSpace(value)) throw Bad("Enter the text to match.", field + ".value");
+                break;
+            case "isnull" or "notnull": // a test, not a comparison: a value sent with it is refused, never ignored
+                if (!string.IsNullOrEmpty(value) || values is { Length: > 0 }) throw Bad("A null test takes no value.", field + ".value");
+                break;
+            case "condition":
+                if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var cv) || !double.IsFinite(cv))
+                    throw Bad("Enter a number to compare with.", field + ".value");
                 break;
             case "top":
                 if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n < 1 || n > 1000)
@@ -192,7 +207,7 @@ public static class RequestRules
             var f = r.Filters![i];
             if (f is null) continue;
             if (f.Calc is not null) throw Bad("A calculated field can't filter a view that aggregates before the join — turn it off on the relationship.", $"filters[{i}]");
-            if (string.Equals(f.Op, "top", StringComparison.OrdinalIgnoreCase)) throw Bad("A top-N filter can't be combined with aggregating before the join — turn it off on the relationship.", $"filters[{i}]");
+            if (IsRanking(f.Op)) throw Bad($"A {RankWords(f.Op)} filter can't be combined with aggregating before the join — turn it off on the relationship.", $"filters[{i}]");
         }
     }
 
@@ -238,13 +253,22 @@ public static class RequestRules
             if (f.Calc is { } fc)
             {
                 CheckCalcTree(fc, f.Column, $"filters[{i}]");
-                if (string.Equals(f.Op, "top", StringComparison.OrdinalIgnoreCase)) throw Bad("A top-N filter ranks a plain field's members — it can't use a calculated field.", $"filters[{i}].calc");
+                if (IsRanking(f.Op)) throw Bad($"A {RankWords(f.Op)} filter reads a plain field's members — it can't use a calculated field.", $"filters[{i}].calc");
+                if (f.Part is not null) throw Bad("A date part filters a plain date field — it can't use a calculated field.", $"filters[{i}].part");
                 if (CalcValidator.ContainsAggregate(fc)) throw Bad("A filter can't contain an aggregate — it is applied to each row before the view is grouped.", $"filters[{i}].calc");
             }
-            if (rightOrFull && string.Equals(f.Op, "top", StringComparison.OrdinalIgnoreCase))
-                throw Bad("A top-N filter can't be combined with a right or full join — unmatched rows have no key to rank.", $"filters[{i}]");
-            if (string.Equals(f.Op, "top", StringComparison.OrdinalIgnoreCase) && f.TopBy is null)
-                throw Bad("A top-N filter needs a measure to rank by.", $"filters[{i}].topBy");
+            if (rightOrFull && IsRanking(f.Op))
+                throw Bad($"A {RankWords(f.Op)} filter can't be combined with a right or full join — unmatched rows have no key to rank.", $"filters[{i}]");
+            if (IsRanking(f.Op) && f.TopBy is null)
+                throw Bad($"A {RankWords(f.Op)} filter needs a measure to read.", $"filters[{i}].topBy");
+            if (string.Equals(f.Op, "condition", StringComparison.OrdinalIgnoreCase) && (f.Cmp is null || !ConditionOps.Contains(f.Cmp)))
+                throw Bad("A by-field filter compares with =, !=, >, >=, < or <=.", $"filters[{i}].cmp");
+            if (f.Part is not null)
+            {
+                if (!(string.Equals(f.Op, "in", StringComparison.OrdinalIgnoreCase) || string.Equals(f.Op, "notin", StringComparison.OrdinalIgnoreCase)))
+                    throw Bad("A date part goes with 'in' or 'not in' only.", $"filters[{i}].part");
+                if (!FilterParts.ContainsKey(f.Part)) throw Bad("Unknown date part.", $"filters[{i}].part");
+            }
             if (f.TopBy is { } by) CheckCalcMeasure(by, $"filters[{i}].topBy");
         }
         if (r.Disaggregate == true)
@@ -479,8 +503,8 @@ public static class RequestRules
         {
             if (filters![i] is not { } f) throw Bad($"'filters[{i}]' is required.", $"filters[{i}]");
             ValidateFilterShape(f.Op, f.Value, f.Values, $"filters[{i}]");
-            if (string.Equals(f.Op, "top", StringComparison.OrdinalIgnoreCase))
-                throw Bad("Top-N filters apply to the worksheet query, not a histogram, box plot or row read.", $"filters[{i}].op");
+            if (IsRanking(f.Op))
+                throw Bad("Top-N and by-field filters apply to the worksheet query, not a histogram, box plot or row read.", $"filters[{i}].op");
             if (f.Calc is { } fc)
             {
                 CheckCalcTree(fc, f.Column, $"filters[{i}]");

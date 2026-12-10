@@ -164,3 +164,61 @@ export function targetProgress(value, target) {
   const pct = (v / t) * 100;
   return { pct, met: pct >= 100 };
 }
+
+// --- Relative dates (Tableau's Relative dates tab; D197) -------------------------------------------------------------------
+// A relative-date FILTER keeps `value` as a preset (the ten above, the original shape) or a sentence `kind:n:unit`:
+//   last:N:unit  the N complete units before the current one       ("Last 3 months")
+//   this:1:unit  the current unit, start to end                     ("This year")
+//   next:N:unit  the N units after the current one                  ("Next 2 weeks")
+//   todate:1:unit  the start of the current unit through today      ("Year to date")
+// A unit is a day, a week (Monday first), a month, a quarter or a year, counted on the app time zone's calendar (or, in a period, from the data's latest day).
+export const REL_KINDS = Object.freeze([["last", "Last"], ["this", "This"], ["next", "Next"], ["todate", "To date"]]);
+export const REL_UNITS = Object.freeze([["day", "days"], ["week", "weeks"], ["month", "months"], ["quarter", "quarters"], ["year", "years"]]);
+export const REL_MAX = 999;
+const REL = /^(last|this|next|todate):(\d{1,3}):(day|week|month|quarter|year)$/;
+/** `kind:n:unit` as { kind, n, unit }, or null when it isn't one (n is 1–999; "this" and "todate" carry 1). */
+export function parseRelative(value) {
+  const m = REL.exec(String(value ?? ""));
+  if (!m) return null;
+  const n = Number(m[2]);
+  if (n < 1 || n > REL_MAX || ((m[1] === "this" || m[1] === "todate") && n !== 1)) return null;
+  return { kind: m[1], n, unit: m[3] };
+}
+export const relativeValue = (kind, n, unit) => `${kind}:${kind === "this" || kind === "todate" ? 1 : n}:${unit}`;
+const unitStart = (t, unit) => {
+  const y = t.getUTCFullYear(), m = t.getUTCMonth();
+  return unit === "day" ? t : unit === "week" ? addDays(t, -((t.getUTCDay() + 6) % 7)) : unit === "month" ? d(y, m, 1) : unit === "quarter" ? d(y, Math.floor(m / 3) * 3, 1) : d(y, 0, 1);
+};
+const unitAdd = (start, unit, n) => {
+  const y = start.getUTCFullYear(), m = start.getUTCMonth();
+  return unit === "day" ? addDays(start, n) : unit === "week" ? addDays(start, 7 * n) : unit === "month" ? d(y, m + n, 1) : unit === "quarter" ? d(y, m + 3 * n, 1) : d(y + n, 0, 1);
+};
+/** The inclusive ISO days { from, to } of a `kind:n:unit` sentence around `today` (a Date whose local getters read the calendar date), or null when it isn't one. */
+export function relativeRange(value, today = todayIn()) {
+  const r = parseRelative(value);
+  if (!r) return null;
+  const t = d(today.getFullYear(), today.getMonth(), today.getDate());
+  const start = unitStart(t, r.unit);
+  const span = (from, to) => ({ from: iso(from), to: iso(to) });
+  switch (r.kind) {
+    case "this": return span(start, addDays(unitAdd(start, r.unit, 1), -1));
+    case "todate": return span(start, t);
+    case "last": return span(unitAdd(start, r.unit, -r.n), addDays(start, -1));
+    default: return span(unitAdd(start, r.unit, 1), addDays(unitAdd(start, r.unit, 1 + r.n), -1)); // next
+  }
+}
+/** A relative filter's range: a preset (counted back from today) or a sentence. */
+export function resolveRelative(value, today = todayIn()) {
+  if (PERIOD_PRESETS.has(value) && value !== "custom") return resolveRange({ preset: value }, today);
+  return relativeRange(value, today);
+}
+export const isRelativeValue = (value) => (PERIOD_PRESETS.has(value) && value !== "custom") || parseRelative(value) !== null;
+/** A relative filter's value in words: "last 7 days", "last 3 months", "this year", "year to date", "next 2 weeks". */
+export function relativeWords(value) {
+  const preset = PRESET_CHOICES.find(([v]) => v === value && v !== "custom");
+  if (preset) return preset[1].toLowerCase();
+  const r = parseRelative(value);
+  if (!r) return String(value ?? "");
+  const unit = r.n === 1 ? r.unit : REL_UNITS.find(([u]) => u === r.unit)[1];
+  return r.kind === "this" ? `this ${r.unit}` : r.kind === "todate" ? `${r.unit} to date` : `${r.kind} ${r.n === 1 ? "" : `${r.n} `}${unit}`.replace("  ", " ");
+}

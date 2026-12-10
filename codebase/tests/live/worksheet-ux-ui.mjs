@@ -119,9 +119,9 @@ try {
     must(/avg amount · % of total/.test(await ev(`document.querySelector('.ws-titleblock__caption').textContent`)), 'caption ' + await ev(`document.querySelector('.ws-titleblock__caption').textContent`));
     await ev(`document.querySelector('.ws-calc [aria-label="Close editor"]').click()`); await b.sleep(200);
   });
-  await check('view bar: Format has its own icon and a text label at this width; Import is in the Export menu, not the bar', async () => {
-    must(await ev(`document.querySelector('.ws-viewbar [aria-label="Format"] .ws-viewbar__label').offsetParent !== null`), 'Format label hidden');
-    must(await ev(`document.querySelector('.ws-viewbar [aria-label="Analytics"] .ws-viewbar__label').offsetParent !== null`), 'Analytics label hidden');
+  await check('view bar: the right group holds icon buttons only (no text labels); Import is in the Export menu, not the bar', async () => {
+    must(await ev(`[...document.querySelectorAll('.ws-viewbar__group--right button:not(.menu__item)')].every((x) => !x.textContent.trim() && x.getAttribute('aria-label') && x.title)`), 'a right-group button has text or no aria-label / title');
+    must(await ev(`document.querySelectorAll('.ws-viewbar__group--right > .ws-viewbar__icons > *').length === 7`), 'right group is not the 7 icon controls');
     must(await ev(`!document.querySelector('.ws-viewbar [aria-label="Import workbook"]')`), 'Import still in the bar');
     must(await ev(`(() => { document.querySelector('.ws-export button').click(); return [...document.querySelectorAll('.ws-export .menu__item')].some((x) => x.textContent.trim() === 'Import workbook…'); })()`), 'no Import in Export menu');
     await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);

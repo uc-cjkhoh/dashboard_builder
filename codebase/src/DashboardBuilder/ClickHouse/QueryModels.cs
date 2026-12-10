@@ -43,7 +43,11 @@ public sealed record QueryFilter(
     // Read the column as text, number or date (whitelisted <see cref="TypeCast"/>) before comparing.
     string? Cast = null,
     // A calculated field as the filtered expression (row-level only; Db / Table are empty, Column is its label). Never a top-N.
-    ExprNode? Calc = null);
+    ExprNode? Calc = null,
+    // "condition" (Tableau's Condition → By field): keep the members of this column whose TopBy aggregate compares true with Value, by Cmp (= != > >= < <=).
+    string? Cmp = null,
+    // "in" / "notin" on a date column: the values are numbers of this discrete part (year, quarterOfYear, monthOfYear, dayOfWeek, hourOfDay), not dates.
+    string? Part = null);
 
 /// <summary>
 /// A worksheet query that may span several related tables. <see cref="From"/> is the base table;

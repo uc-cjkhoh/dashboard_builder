@@ -204,7 +204,7 @@ try {
     await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').click()`);
     await waitFor(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all)').length === 3`, 'members');
     await ev(`(() => { const r = document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all) input'); r[0].click(); r[2].click(); return true; })()`);
-    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn').click()`);
+    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn--primary').click()`);
     await waitFor(`document.querySelector('#ws-chart canvas, #ws-chart svg') !== null`, 'chart');
     rowReqs.length = 0;
     await menuItem('View data');

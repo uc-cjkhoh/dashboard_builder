@@ -85,7 +85,7 @@ export function buildRowsRequest({ plan, selection = null, limit, castOf = () =>
   const filters = [];
   let joined = 0, top = 0, casted = 0, calcs = 0;
   for (const f of plan.filters ?? []) {
-    if (f.op === "top") top++;
+    if (f.op === "top" || f.op === "condition") top++; // ranking filters need the whole worksheet query
     else if (f.calc) { if (calcOnTable(f.calc, db, table)) filters.push(wire(f)); else calcs++; } // evaluated by the single-table read only when it reads this table alone
     else if (f.cast) casted++; // /api/rows compares the stored column, so a cast field's filter would match wrong rows
     else if (!here(f)) joined++;

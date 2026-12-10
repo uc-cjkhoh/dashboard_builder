@@ -210,7 +210,7 @@ try {
   const removeCard = async (i = 0) => { await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard .ws-fcard__menu')[${i}].click()`); await waitFor(`!!document.querySelector('.ctx-menu')`, 'the card menu'); await ev(`[...document.querySelectorAll('.ctx-menu .menu__item')].find((x) => x.textContent.trim() === 'Remove filter').click()`); await settle(500); };
   const flyCards = () => ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard')].map((c) => ({ name: c.querySelector('.ws-fcard__name')?.textContent }))`); // a card is its name alone (D195)
   const DLG = 'dialog.fdialog[open]';
-  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
+  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn--primary').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
   const openCard = async (n) => { await closeDlg(); await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__main')[${n}].click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter dialog'); };
   const dlgItems = () => ev(`(() => { const d = document.querySelector('${DLG}'); return { all: d.querySelector('.ws-fcard__all input')?.checked, items: [...d.querySelectorAll('.ws-fcard__item:not(.ws-fcard__all)')].map((i) => [i.textContent, i.querySelector('input').checked]) }; })()`);
   await check('Keep only saves one `in` filter per key and the selection goes with its bar; the Filters flyout opens on them', async () => {

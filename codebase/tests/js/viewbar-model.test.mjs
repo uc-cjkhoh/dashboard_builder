@@ -26,14 +26,13 @@ test("sort summary falls back to the first target when the sorted field left the
   assert.deepEqual(sortSummary(targets, { by: "gone", dir: "desc" }), { current: targets[0], dir: "desc" });
 });
 
-import { showViewLabels, VIEW_LABEL_MIN_WIDTH } from "../../src/DashboardBuilder/Features/Dashboard/viewbar-model.js";
-test("Format and Analytics show text labels from 1280 px up", () => {
-  assert.equal(VIEW_LABEL_MIN_WIDTH, 1280);
-  assert.equal(showViewLabels(1280), true);
-  assert.equal(showViewLabels(1279), false);
-});
 test("Format has its own brush glyph, not the swap arrows", () => {
   assert.ok(PATHS.paint);
   assert.notEqual(PATHS.paint, PATHS.swap);
   assert.notEqual(PATHS.paint, PATHS.format);
+});
+test("Sort has its own arrow-and-bars glyphs, one per direction, distinct from the bare arrows", () => {
+  assert.ok(PATHS["sort-bars-asc"] && PATHS["sort-bars-desc"]);
+  const all = Object.entries(PATHS);
+  for (const n of ["sort-bars-asc", "sort-bars-desc"]) for (const [m, d] of all) if (m !== n) assert.notEqual(d, PATHS[n], `${n} = ${m}`);
 });

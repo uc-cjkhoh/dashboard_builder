@@ -4,7 +4,7 @@ import { colourDimensions, MULTI_COLOUR_TYPES } from "./colour-fields-model.js";
 import { checkFilter, serverFilter } from "./filter-rules.js";
 import { withParamValue, effectiveTopN } from "../Core/parameters-model.js";
 import { LIMITS } from "../Core/validate.js";
-import { resolveRange, rangeFilter } from "./period-model.js";
+import { resolveRange, resolveRelative, rangeFilter } from "./period-model.js";
 import { withCasts } from "./cast-model.js";
 import { scalePlan } from "./scale-model.js";
 import { havingPlan } from "./having-model.js";
@@ -50,7 +50,7 @@ const dateOnly = (ctx, db, table, column) => isDateOnlyType(ctx.columnType(db, t
 
 /** A client filter as the server QueryFilter (relative dates -> a bound `between`, top-N with its ranking measure). */
 export const toServerFilter = (f, ctx) => serverFilter(f, {
-  resolve: (preset) => resolveRange({ preset }), dateOnly: dateOnly(ctx, f.db, f.table, f.column), wireTopBy: (t) => wireTopBy(t, calcContext(ctx)), wireCalc: (c) => wireCalcFilter(c, calcContext(ctx)) });
+  resolve: (value) => resolveRelative(value), dateOnly: dateOnly(ctx, f.db, f.table, f.column), wireTopBy: (t) => wireTopBy(t, calcContext(ctx)), wireCalc: (c) => wireCalcFilter(c, calcContext(ctx)) });
 
 /** Display name of a measure — matches the server's measure naming (alias; a calculated field is just its name). */
 export const measureName = (f, ctx) => measureLabel(f, ctx.calculations, ctx.metaOf(f).alias);

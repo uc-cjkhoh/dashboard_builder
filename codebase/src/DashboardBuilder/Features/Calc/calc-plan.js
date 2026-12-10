@@ -65,7 +65,7 @@ export function calcProblem(sheet, ctx, shared = []) {
     if (problem) return problem;
   }
   for (const x of [...(sheet.filters ?? []), ...shared]) { // a Top-N ranked by a calculation
-    const t = x?.op === "top" ? x.topBy : null;
+    const t = x?.op === "top" || x?.op === "condition" ? x.topBy : null;
     if (!t || typeof t.calc !== "string" || seen.has(t.calc)) continue;
     seen.add(t.calc);
     const c = compiled(t, ctx);

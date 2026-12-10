@@ -175,7 +175,7 @@ try {
 
   // Once a filter exists the Filters flyout is its cards alone (D194): the ⋯ menu on a card holds the operator, sharing and Remove.
   const DLG = 'dialog.fdialog[open]';
-  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
+  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn--primary').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
   const openCard = async (n) => { await closeDlg(); await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__main')[${n}].click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter dialog'); };
   const cardMenu = (n) => ev(`document.querySelectorAll('#ws-toolfly .ws-fcard')[${n}].querySelector('.ws-fcard__menu').click()`);
   const closeMenu = () => ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
@@ -214,7 +214,7 @@ try {
     await waitFor(`!!document.querySelector('${DLG} input[aria-label^="Value for"]')`, 'value box (in the dialog)');
     await ev(`(() => { const i = document.querySelector('${DLG} input[aria-label^="Value for"]'); i.value = 'ship'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     await settle(300);
-    must(/contains/.test(await ev(`document.querySelector('${DLG} .ws-fcard__op').textContent`)), 'the dialog says "contains" (the operator moved there, D195)');
+    must((await ev(`document.querySelector('${DLG} .ws-fcard__opsel')?.value`)) === 'contains', 'the dialog\'s Wildcard tab says "contains" (the operator moved there, D195, D196)');
     must(!/contains/.test(await ev(`document.querySelector('#ws-toolfly .ws-fcard').textContent`)), 'the card still says "contains"');
     await closeDlg();
     must(/contains/.test(J(lastQuery()?.filters ?? [])) && /ship/.test(J(lastQuery()?.filters ?? [])), J(lastQuery()?.filters));

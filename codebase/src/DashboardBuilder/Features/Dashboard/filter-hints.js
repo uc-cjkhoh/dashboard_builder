@@ -34,7 +34,9 @@ function norm(category, v) {
   return t;
 }
 function allowance(f) {
-  if (f.param || typeof f.calc === "string" || checkFilter(f).state !== "ok") return null;
+  if (f.param || typeof f.calc === "string" || checkFilter(f).state !== "ok" || f.part) return null; // a date part tests a number of the date, not the date: not compared with plain values
+  if (f.op === "isnull") return { nul: true };
+  if (f.op === "notnull") return { notnull: true };
   const n = (v) => norm(f.category, v);
   if (f.op === "=") return { inc: new Set([n(f.value)]) };
   if (f.op === "in") return { inc: new Set(f.values.map(n)) };
@@ -43,7 +45,9 @@ function allowance(f) {
 }
 const disjoint = (a, b) => ![...a].some((v) => b.has(v));
 const subset = (a, b) => [...a].every((v) => b.has(v));
-const clash = (x, y) => (x.inc && y.inc ? disjoint(x.inc, y.inc) : x.inc && y.exc ? subset(x.inc, y.exc) : x.exc && y.inc ? subset(y.inc, x.exc) : false);
+// A null test: "is null" clashes with "is not null" and with any value the field must equal / be in (a NULL is none of them); "is not null" clashes only with "is null".
+const clash = (x, y) => (x.nul || y.nul ? (x.nul && y.nul ? false : (x.nul ? y : x).notnull ? true : Boolean((x.nul ? y : x).inc)) : x.notnull || y.notnull ? false
+  : x.inc && y.inc ? disjoint(x.inc, y.inc) : x.inc && y.exc ? subset(x.inc, y.exc) : x.exc && y.inc ? subset(y.inc, x.exc) : false);
 
 /** Fields with two simple filters (=, in, not in) that cannot both be true: [{ column: "table.column", indexes: [i, j] }]. */
 export function conflicts(filters) {

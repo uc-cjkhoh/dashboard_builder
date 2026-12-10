@@ -220,7 +220,7 @@ try {
     await ev(`document.querySelector('.ctx-menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').click()`);
     await waitFor(`!!document.querySelector('dialog.fdialog[open] .ws-fcard__search')`, 'the values dialog');
-    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn').click()`);
+    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn--primary').click()`);
     await waitFor(`!document.querySelector('dialog.fdialog[open]')`, 'dialog closed');
   });
   await check('a field row offers its options on right-click', async () => {

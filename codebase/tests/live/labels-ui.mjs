@@ -206,7 +206,7 @@ try {
     const held = await ev(`import('/features/Core/store.js').then((m) => JSON.stringify(m.activeWorksheet().sheet.filters))`).then(JSON.parse); // the sheet, not the last request: the identical query from the Keep only check is served from the cache
     must(held.some((f) => f.column === 'region' && J(f.values) === J(['APAC'])), `filter: ${J(held)}`);
     await b.screenshot(join(SHOTS, 'filter-labels-light.png'));
-    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn')?.click()`);
+    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn--primary')?.click()`);
     await ev(`document.querySelector('#ws-toolfly .iconbtn[aria-label="Close editor"]')?.click()`);
     await setSheet(base); await settle();
   });
@@ -225,7 +225,7 @@ try {
       if (n === 0) await waitFor(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all)').length === 5`, 'the values');
       const d = await designProbe(ev, 'dialog.fdialog[open]', { sleep: b.sleep });
       console.log(`filter dialog probe (${what}): ` + (d.findings.length ? '\n' + formatProbe(d) : 'no findings'));
-      await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn').click()`);
+      await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn--primary').click()`);
     }
     await ev(`document.querySelector('#ws-toolfly .iconbtn[aria-label="Close editor"]')?.click()`);
     await setSheet(base); await settle();

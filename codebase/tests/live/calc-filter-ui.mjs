@@ -138,7 +138,7 @@ try {
   const newCalcNamed = async (name, formula) => { await openNewDialog(); await fillDialog(name, formula); await saveDialog(); };
   // The Filters flyout is one clickable card per filter (D195): its ⋯ menu holds the operators; its dialog holds the values / the value box.
   const CARD = '#ws-toolfly .ws-fcard__main', DLG = 'dialog.fdialog[open]';
-  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
+  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn--primary').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
   const openCard = async (n = 0) => { await closeDlg(); await ev(`document.querySelectorAll('${CARD}')[${n}].click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter dialog'); };
   const openFilterMenu = async () => {
     await closeDlg();
@@ -174,6 +174,27 @@ try {
     must(hasKey(f.calc, 'column') && J(f.calc).includes('"amount"'), `tree: ${J(f.calc)}`);
     await shot('calc-filter-light.png');
     await closeDlg();
+  });
+
+  await check('D199: a drop opens the filter dialog; Cancel takes the new filter off again, OK keeps it', async () => {
+    await closeDlg();
+    const cards = () => ev(`document.querySelectorAll('${CARD}').length`);
+    const before = await cards();
+    await ev(`(() => { __t.drag(__t.chip('Net'), ${filterTool}); return true; })()`);
+    await waitFor(`!!document.querySelector('${DLG}')`, 'the dialog the drop opened');
+    must((await cards()) === before + 1, 'the new filter exists while the dialog is open');
+    await ev(`[...document.querySelectorAll('${DLG} .dialog__foot button')].find((x) => x.textContent === 'Cancel').click()`);
+    await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed by Cancel');
+    await settle(300);
+    must((await cards()) === before, `Cancel removes the filter the drop made (${await cards()} cards, was ${before})`);
+    await ev(`(() => { __t.drag(__t.chip('Net'), ${filterTool}); return true; })()`);
+    await waitFor(`!!document.querySelector('${DLG}')`, 'the dialog the second drop opened');
+    await closeDlg(); // OK
+    await settle(300);
+    must((await cards()) === before + 1, 'OK keeps it');
+    await removeCard(); // back to the state the next check expects
+    await settle(300);
+    must((await cards()) === before, 'removed again');
   });
 
   await check('a text calculation: in lists its members from a one-dimension calculated query, then filters by the picked two', async () => {

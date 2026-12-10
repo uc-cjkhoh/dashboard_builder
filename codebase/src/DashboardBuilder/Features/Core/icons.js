@@ -76,6 +76,8 @@ export const PATHS = Object.freeze({
   "type-date": "M4 5h12v11H4zM4 8.5h12M7 3v3M13 3v3",
   "type-bool": "M3 10a4 4 0 0 1 4-4h6a4 4 0 0 1 0 8H7a4 4 0 0 1-4-4zM13 10h.01",
   "type-other": "M5 10h10",
+  "sort-bars-asc": "M6 16V4M3 7l3-3 3 3M10 7h3M10 11h5M10 15h7", // arrow up + bars growing: smallest first (the view bar's Sort)
+  "sort-bars-desc": "M6 4v12M3 13l3 3 3-3M10 5h7M10 9h5M10 13h3", // arrow down + bars shrinking: largest first
   "sort-asc": "M10 16V4M5.5 8.5L10 4l4.5 4.5",
   "sort-desc": "M10 4v12M5.5 11.5L10 16l4.5-4.5",
   // Chart-type glyphs (the worksheet's chart picker); Table reuses `table`.

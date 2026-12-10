@@ -248,7 +248,7 @@ try {
   await check('Table: Sort Descending re-queries, and the paged queries keep the sort', async () => {
     await setSheet(`${base} ${noMarks} s.chartType = 'table'; s.columns = []; s.rows = [f('region', 'text'), f('amount', 'numeric', { agg: 'sum' })]`); await settle();
     await waitFor(`document.querySelectorAll('#ws-chart tbody tr').length > 0`, 'table rows');
-    await ev(`document.querySelector('.ws-pick--sort .ws-pick__btn').click()`);
+    await ev(`document.querySelector('.ws-pick--sort > button').click()`);
     await ev(`[...document.querySelectorAll('.ws-pick--sort .menu__item')].find((x) => x.textContent.trim() === 'Descending').click()`);
     await settle();
     must(last().sort?.desc === true, `sort: ${J(last().sort)}`);

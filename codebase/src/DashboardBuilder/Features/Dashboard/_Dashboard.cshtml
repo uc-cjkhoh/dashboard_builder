@@ -12,6 +12,8 @@
             <div class="ws-chart-card">
                 @* View controls for this chart: type picker · sort · format · export · refresh (+ Format card). *@
                 <div class="ws-chart-head" id="ws-chart-head"></div>
+                @* Filters shown as controls on the chart (D198). Its own element, so the head's re-render never rebuilds a list the user is ticking; toggled via `hidden`. *@
+                <div class="ws-qfilters" id="ws-qfilters" role="group" aria-label="Filter controls" hidden></div>
                 @* Result notice at the top of the card, e.g. "Showing the top 50 — more exist" (toggled via
                    `hidden`). A sibling of #ws-chart, so a re-render of the chart pane never wipes it. *@
                 <p class="ws-chart-notice" id="ws-chart-notice" role="status" aria-live="polite" hidden></p>

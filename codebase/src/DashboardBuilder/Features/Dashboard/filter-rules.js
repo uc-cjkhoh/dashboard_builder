@@ -1,6 +1,6 @@
 // Pure worksheet rules (no DOM): aggregations per field, filter usability, stat-chart filter mapping.
 import { filterValue, range, LIMITS } from "../Core/validate.js";
-import { PERIOD_PRESETS } from "../Core/sheet-schema.js";
+import { isRelativeValue } from "./period-model.js";
 import { calcOnTable } from "../Calc/calc-tree.js";
 import { markExcludeProblem, markExcludeWire } from "./mark-exclude.js";
 import { addColourField, colourDimensions } from "./colour-fields-model.js";
@@ -18,14 +18,21 @@ const blank = (v) => v == null || !String(v).trim();
 // Richer filters. Text match (bound, case-insensitive), relative date (a period preset, resolved to a
 // `between` in the browser) and top-N by a measure (a bound subquery on the server).
 export const TEXT_OPS = new Set(["contains", "startsWith", "endsWith"]);
-export const OP_LABELS = { contains: "contains", startsWith: "starts with", endsWith: "ends with", notin: "not in", relative: "in the", top: "top", notmark: "excluded" };
+export const OP_LABELS = { contains: "contains", startsWith: "starts with", endsWith: "ends with", notin: "not in", relative: "in the", top: "top", notmark: "excluded", isnull: "is null", notnull: "is not null", condition: "by field" };
+/** The filters that keep the members of a field by an aggregate of ANOTHER field (a bound subquery on the server): top-N and the by-field condition. Both carry `topBy`. */
+export const isRanking = (op) => op === "top" || op === "condition";
+export const NULL_OPS = new Set(["isnull", "notnull"]);
+export const CONDITION_CMPS = ["=", "!=", ">", ">=", "<", "<="];
+/** The discrete date parts an in / not in filter tests, with the whole-number range each takes (server RequestRules.FilterParts; ClickHouse toDayOfWeek: Monday = 1). */
+export const FILTER_PARTS = Object.freeze({ year: [1900, 2300], quarterOfYear: [1, 4], monthOfYear: [1, 12], dayOfWeek: [1, 7], hourOfDay: [0, 23] });
 /** The operators that make sense for a field's category. */
 export function opsFor(category, { calc = false } = {}) {
   const base = ["=", "!=", ">", ">=", "<", "<=", "in", "notin", "between"];
-  if (category === "text") return [...base, "contains", "startsWith", "endsWith", ...(calc ? [] : ["top"])];
-  if (category === "temporal") return calc ? base : [...base, "relative", "top"]; // a calculation ranks nothing and has no known date width
-  if (category === "numeric") return base;
-  return calc ? base : [...base, "top"];
+  const nulls = ["isnull", "notnull"]; // Special: a test for the missing value
+  if (category === "text") return [...base, "contains", "startsWith", "endsWith", ...nulls, ...(calc ? [] : ["top", "condition"])];
+  if (category === "temporal") return calc ? [...base, ...nulls] : [...base, "relative", ...nulls, "top", "condition"]; // a calculation ranks nothing and has no known date width
+  if (category === "numeric") return [...base, ...nulls];
+  return calc ? [...base, ...nulls] : [...base, ...nulls, "top", "condition"];
 }
 const isWhole = (v, lo, hi) => /^\d+$/.test(String(v ?? "").trim()) && Number(v) >= lo && Number(v) <= hi;
 
@@ -41,7 +48,16 @@ export function checkFilter(f) {
   if (f.op === "relative") {
     if (f.category && f.category !== "temporal") return { state: "invalid", error: `A relative date needs a date field — ${col} isn't one.` };
     if (blank(f.value)) return { state: "empty" };
-    return PERIOD_PRESETS.has(f.value) && f.value !== "custom" ? { state: "ok" } : { state: "invalid", error: "Pick a date range." };
+    return isRelativeValue(f.value) ? { state: "ok" } : { state: "invalid", error: "Pick a date range." };
+  }
+  if (NULL_OPS.has(f.op)) return { state: "ok" }; // a test, not a comparison: nothing to fill in
+  if (f.op === "condition") {
+    if (blank(f.value)) return { state: "empty" };
+    const n = filterValue("numeric", f.value, col);
+    if (!n.ok) return { state: "invalid", error: n.error };
+    if (!CONDITION_CMPS.includes(f.cmp ?? ">")) return { state: "invalid", error: "Pick how to compare: =, ≠, >, ≥, < or ≤." };
+    if (!f.topBy?.column) return { state: "invalid", error: "Pick the measure to test." };
+    return { state: "ok" };
   }
   if (f.op === "top") {
     if (blank(f.value)) return { state: "empty" };
@@ -52,6 +68,12 @@ export function checkFilter(f) {
   if (f.op === "in" || f.op === "notin") {
     const vals = Array.isArray(f.values) ? f.values : [];
     if (!vals.length) return { state: "empty" };
+    if (f.part) { // a date part: whole numbers of that part's range, on a date field
+      const range = FILTER_PARTS[f.part];
+      if (!range || (f.category && f.category !== "temporal")) return { state: "invalid", error: `A date part needs a date field — ${col} isn't one.` };
+      const bad = vals.find((v) => !/^\d+$/.test(String(v).trim()) || Number(v) < range[0] || Number(v) > range[1]);
+      if (bad !== undefined) return { state: "invalid", error: `A ${f.part} is a whole number from ${range[0]} to ${range[1]}.` };
+    }
     return vals.length > LIMITS.inValues
       ? { state: "invalid", error: `A${f.op === "notin" ? " 'not in'" : "n 'in'"} filter can list at most ${LIMITS.inValues} values.` } : { state: "ok" };
   }
@@ -83,6 +105,13 @@ export function serverFilter(f, { resolve, dateOnly, wireTopBy, wireCalc } = {})
     if (!r) return null;
     return { ...base, op: "between", value: "", values: dateOnly ? [r.from, r.to] : [`${r.from} 00:00:00`, `${r.to} 23:59:59`] };
   }
+  if (NULL_OPS.has(f.op)) return { ...base, value: "", values: null };
+  if (f.op === "condition") {
+    const topBy = wireTopBy ? wireTopBy(f.topBy) : { db: f.topBy.db, table: f.topBy.table, column: f.topBy.column, agg: f.topBy.agg ?? "sum", ...(f.topBy.agg === "percentile" ? { p: f.topBy.p } : {}) };
+    if (!topBy) return null;
+    return { ...base, value: String(f.value).trim(), topBy, cmp: f.cmp ?? ">" };
+  }
+  if ((f.op === "in" || f.op === "notin") && f.part) return { ...base, part: f.part };
   if (f.op === "top") {
     const topBy = wireTopBy ? wireTopBy(f.topBy) : { db: f.topBy.db, table: f.topBy.table, column: f.topBy.column, agg: f.topBy.agg ?? "sum", ...(f.topBy.agg === "percentile" ? { p: f.topBy.p } : {}) };
     if (!topBy) return null; // a ranking that can't be wired (its calculation is gone) is never sent as `topBy: null`
@@ -94,7 +123,8 @@ export function statFilters(filters, db, table, convert = (f) => serverFilter(f)
   // Top-N needs the worksheet query; it doesn't apply to a histogram / box plot (counted as ignored). A calculated filter
   // applies when every field it reads is on this table (the endpoint compiles its tree against that one table).
   const usable = filters.filter((f) => checkFilter(f).state === "ok");
-  const mine = usable.filter((f) => f.op !== "top").map(convert).filter(Boolean)
+  // A histogram / box plot reads one table: no ranking (top-N, by-field condition) and no date part.
+  const mine = usable.filter((f) => !isRanking(f.op) && !f.part).map(convert).filter(Boolean)
     .filter((f) => (f.calc ? calcOnTable(f.calc, db, table) : f.db === db && f.table === table));
   return {
     apply: mine.map((f) => ({ column: f.column, op: f.op, value: f.value ?? "", values: f.values ?? null, ...(f.calc ? { calc: f.calc } : {}) })),

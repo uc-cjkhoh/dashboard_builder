@@ -31,6 +31,7 @@ Look an icon up here before drawing a new one; reuse beats adding.
 | `edit` | the pencil **Edit** button built into each row of the Calculated fields dialog, and field renaming |
 | `export`, `import` | **Export** in the worksheet view bar, and **Workbook (JSON)** / **Import workbook…** in its menu |
 | `more` | the ⋯ **Sheet actions** menu |
+| `sort-bars-asc`, `sort-bars-desc` | the view bar's **Sort** icon button: an arrow with bars growing / shrinking, one per direction (`sort` when there is nothing to sort) |
 | `menu` | the ☰ on a Data Source card: its actions menu (D129) |
 | `sidebar` | collapse / expand the sidebar and the field pane |
 | `plus`, `minus`, `close`, `check`, `chevron` | add, remove, dismiss, tick, disclosure |
@@ -46,7 +47,7 @@ Removed: `bookmark` and `bookmarks` (the Bookmarks feature was removed).
 - **Data source:** `connection`, `database`, `table`, `key`, `link`, `swap`, `story`, `dashboard`.
 - **Marks slots:** `color`, `size`, `label`, `tooltip`, `detail`, `shape`, `path`, `angle`, `pages`, `filter`, `calendar`.
 - **Analytics:** `insights`, `analytics`, `profile` (a histogram: the Data Source field row's Profile button), `ref-line`, `band`, `trend`, `forecast`, `show-me`.
-- **Actions:** `expand`, `collapse`, `print`, `sort`, `sort-asc`, `sort-desc`, `format`, `paint` (the view bar's Format), `eye`, `refresh`, `power`, `duplicate`, `grip`, `search`, `stroke-width`, `arrow-left`, `arrow-right`, `clear-format`.
+- **Actions:** `expand`, `collapse`, `print`, `sort`, `sort-asc`, `sort-desc`, `sort-bars-asc`, `sort-bars-desc`, `format`, `paint` (the view bar's Format), `eye`, `refresh`, `power`, `duplicate`, `grip`, `search`, `stroke-width`, `arrow-left`, `arrow-right`, `clear-format`.
 - **Chart types:** `chart-bar`, `chart-stacked`, `chart-line`, `chart-area`, `chart-pie`, `chart-donut`, `chart-scatter`, `chart-combo`, `chart-square`, `chart-circle`, `chart-heatmap`, `chart-treemap`, `chart-histogram`, `chart-boxplot`, `chart-waterfall`, `chart-funnel`, `chart-gauge`, `chart-gantt`, `chart-bullet`, `chart-sankey`, `chart-multiples`, `chart-kpi`, `chart-text` (Table reuses `table`).
 
 ## Favicon

@@ -215,7 +215,7 @@ try {
     queries.length = 0;
     await ev(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all) input')[1].click()`);
     await settle(400);
-    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn').click()`);
+    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn--primary').click()`);
     const q = lastQuery();
     must(q.filters.length === 1 && q.filters[0].op === 'in' && J(q.filters[0].values) === J(['EU']) && q.source.kind === 'union', `filtered query: ${J(q)}`);
   });

@@ -5,7 +5,10 @@ export const CHART_TYPE_IDS = new Set(["bar", "stacked", "line", "area", "pie", 
   "waterfall", "funnel", "gauge", "bullet", "sankey", "multiples", "gantt"]);
 export const CATEGORIES = new Set(["numeric", "text", "temporal", "boolean", "compound", "other"]);
 export const FILTER_OPS = new Set(["=", "!=", ">", ">=", "<", "<=", "in", "notin", "between",
-  "contains", "startsWith", "endsWith", "relative", "top", "notmark"]); // notmark: "exclude this selected mark" over several keys (Dashboard/mark-exclude.js, D189)
+  "contains", "startsWith", "endsWith", "relative", "top", "notmark", "isnull", "notnull", "condition"]); // notmark: "exclude this selected mark" over several keys (Dashboard/mark-exclude.js, D189)
+export const CONDITION_CMPS = new Set(["=", "!=", ">", ">=", "<", "<="]); // a by-field condition's comparison (server RequestRules.ConditionOps)
+export const QUICK_MODE_IDS = new Set(["multi-list", "multi-dropdown", "single-list", "single-dropdown", "wildcard", "slider", "range"]); // how a filter shown on the chart is drawn (Dashboard/quick-filter-model.js)
+export const FILTER_PART_IDS = new Set(["year", "quarterOfYear", "monthOfYear", "dayOfWeek", "hourOfDay"]); // the discrete date parts an in / not in filter can test (server RequestRules.FilterParts)
 export const NUMBER_FORMATS = new Set(["auto", "compact", "currency", "percent"]);
 export const DATE_FORMATS = new Set(["auto", "date", "month", "year", "datetime"]);
 export const LEGENDS = new Set(["auto", "hidden", "top", "bottom", "left", "right"]);

@@ -68,7 +68,7 @@ test("filterSummary reads the operand compactly", () => {
   assert.equal(filterSummary({ op: "top", value: "5" }), "5");
   assert.equal(filterSummary({ op: "top", value: "5", bottom: true }), "5");
   assert.equal(filterSummary({ op: "=", param: "p1", value: "x" }), "parameter");
-  assert.equal(filterSummary({ op: "relative", value: "last30" }), "last30");
+  assert.equal(filterSummary({ op: "relative", value: "last30" }), "last 30 days"); // in words (D197), not the stored preset id
 });
 
 test("filterPillOptions: a calculated filter can't be shared, so the option is left out", () => {

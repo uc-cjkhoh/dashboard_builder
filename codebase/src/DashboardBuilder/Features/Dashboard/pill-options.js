@@ -1,6 +1,8 @@
 // Dashboard/pill-options.js — which options a pill offers in its context popup, and the Marks slot grid (pure, DOM-free).
 import { aggLabel } from "./agg-labels.js";
 import { markExcludeWords } from "./mark-exclude.js";
+import { CMP_SYMBOLS, partWord } from "./filter-tabs.js";
+import { relativeWords } from "./period-model.js";
 // An entry is { id, type: "radio" | "check" | "item" | "custom" | "sep", label, checked?, disabled? }; dashboards.js maps an id to its action.
 
 /** Drop leading, trailing and doubled separators. */
@@ -48,8 +50,10 @@ export function markGrid(slots, cols = 3) {
 export function filterSummary(f) {
   if (f.param) return "parameter";
   if (f.op === "notmark") return Array.isArray(f.marks) ? markExcludeWords(f.marks) : "";
-  if (f.op === "in" || f.op === "notin") { const n = f.values?.length ?? 0; const first = f.values?.[0] === "" || f.values?.[0] == null ? "—" : String(f.values[0]); return n ? (n === 1 ? first : `${first} +${n - 1}`) : ""; } // "EU" or "EU +2": which values, not only how many
+  if (f.op === "in" || f.op === "notin") { const n = f.values?.length ?? 0; const first = f.values?.[0] === "" || f.values?.[0] == null ? "—" : f.part ? partWord(f.part, f.values[0]) : String(f.values[0]); return n ? (n === 1 ? first : `${first} +${n - 1}`) : ""; } // "EU" or "EU +2": which values, not only how many
   if (f.op === "between") return f.values?.some((v) => String(v ?? "").trim()) ? `${f.values[0] ?? ""} – ${f.values[1] ?? ""}` : "";
-  if (f.op === "top") return String(f.value ?? "");
+  if (f.op === "isnull" || f.op === "notnull") return "";
+  if (f.op === "relative") return relativeWords(f.value);
+  if (f.op === "condition") return f.value === "" || f.value == null ? "" : `${CMP_SYMBOLS[f.cmp ?? ">"] ?? f.cmp} ${f.value}`;
   return String(f.value ?? "");
 }

@@ -9,8 +9,10 @@ import { visibleTools } from "./toolbar-rules.js";
 import { roleOf, STAT_SINGLE_TABLE, showMeOptions, dimsFor } from "./show-me-rules.js";
 import { toggle, makeButton, toast, fieldError, confirmDestructive, copyText, openDialog, closeDialog } from "../Core/ui.js";
 import { isLive, liveFrames } from "../Core/live.js";
-import { LIMITS, number, percent, percentLabel, isFraction, PERCENT_MESSAGE, DEFAULT_PERCENTILE } from "../Core/validate.js";
-import { aggsFor, checkAdd, checkFilter, viewCounts, withCategories, opsFor, OP_LABELS } from "./filter-rules.js";
+import { LIMITS, filterValue, number, percent, percentLabel, isFraction, PERCENT_MESSAGE, DEFAULT_PERCENTILE } from "../Core/validate.js";
+import { aggsFor, checkAdd, checkFilter, viewCounts, withCategories, opsFor, OP_LABELS, isRanking, CONDITION_CMPS } from "./filter-rules.js";
+import { QUICK_LABELS, canShow, modesFor, defaultMode, quickMode, modePatch, singlePatch, wildcardPatch, rangePatch, stateSig } from "./quick-filter-model.js";
+import { tabsFor, tabOf, switchTab, applyPatch, CMP_SYMBOLS, OP_WORDS, DATE_OP_WORDS, DATE_PARTS } from "./filter-tabs.js";
 import { axisWidthOf } from "./axis-width-model.js";
 import { freshSheet, entities, relationships, activeWorksheet, isWorksheetActive, updateSheet, bus, defaultFormat, defaultMarks, sharedFilters, metaOf, nameOf, setFieldMeta, emptySheet, parameters, updateParameter, hierarchies, palettes, setPalettes, calculations, worksheets, addCalculation, removeCalculation, renameTab } from "../Core/store.js";
 import { checkValue, paramTypeFor } from "../Core/parameters-model.js";
@@ -29,9 +31,11 @@ import { CHART_TYPES, chartIcon, chartLabel, sortSummary } from "./viewbar-model
 import { enter, MOTION } from "../Core/motion.js";
 import { wireResizer } from "../Core/resizer.js";
 import { wireEdgeResize, heightStore } from "../Core/edge-resize.js";
+import { REL_KINDS, REL_UNITS, REL_MAX, parseRelative, relativeValue } from "./period-model.js";
 import { PRESET_CHOICES, COMPARE_CHOICES, COMPARE_TYPES, newPeriod, resolveRange, compareRange, rangeLabel, withLatest, refreshedLatest, anchorLabel } from "./period-model.js";
 import { newFilter, caseMiss, caseMissText, conflictFor } from "./filter-hints.js";
 import { memberMode, memberValues, isTicked, withTicked, isAll, matchesSearch, tickPatch, selectionFilters } from "./filter-members.js";
+import { snapshot, changed, restore, reset as resetFilter, parseCustomList, customListText, summaryRows } from "./filter-dialog-model.js";
 import { makeSelection, excludable, selectionList, toggleMark, isOnlyMark, selectionSummary, keepProblem, SELECTION_MARKS_MAX } from "./selection-model.js";
 import { CF_MODE_CHOICES, CF_SCALE_CHOICES, CF_OP_CHOICES, CF_TONE_CHOICES, CF_MAX_RULES, measureKey, emptyRule, newRule, nextConditional, totalsGate, totalsDrawn, totalCombinable, TOTALS_NOTE } from "./conditional-model.js";
 import { templateError, buildActionUrl, applyParamAction, MAX_LABEL, MAX_TEMPLATE } from "./action-model.js";
@@ -830,8 +834,8 @@ export function initDashboards() {
     const viewbar = el("div", "ws-viewbar");
     const vbRight = el("div", "ws-viewbar__group ws-viewbar__group--right");
     const vbIcons = el("div", "ws-viewbar__icons");
-    vbIcons.append(formatToggle(), analyticsToggle(), refreshButton(dash), fullScreenButton(), exportControl(dash, s), sheetActions(dash, s));
-    vbRight.append(sortControl(dash, s), vbIcons);
+    vbIcons.append(sortControl(dash, s), formatToggle(), analyticsToggle(), refreshButton(dash), fullScreenButton(), exportControl(dash, s), sheetActions(dash, s));
+    vbRight.append(vbIcons); // icon buttons only: every control here is named by its aria-label and tooltip
     const vbLeft = el("div", "ws-viewbar__group");
     vbLeft.append(fieldsPaneButton(), chartTypePicker(dash, s),
       explainControl(() => evaluationInput(s, { sharedFilters: sharedFilters.filter((f) => checkFilter(f).state === "ok" && !sharedSkipped(s).includes(f)), parameters, calcs: calculations, isApplied: (f) => checkFilter(f).state === "ok", dimensions: planDims(s).keyOrder.filter(Boolean).map(nameOf) }), { signal: headerAbort.signal, getNote: () => (lastCached ? CACHE_NOTE : null) }));
@@ -856,6 +860,7 @@ export function initDashboards() {
     }
     shownPills = pillKeys;
     shownFor = dash.id;
+    renderQuickFilters(dash, s);
     refreshFilterDialog(s);
   }
 
@@ -1052,11 +1057,10 @@ export function initDashboards() {
   // The Analytics card toggle (like Format) and the card itself.
   function analyticsToggle() {
     const btn = iconButton("insights", "Analytics");
-    btn.className = `iconbtn ws-viewbar__btn ws-viewbar__btn--labelled${analyticsOpen ? " is-active" : ""}`;
-    btn.append(el("span", "ws-viewbar__label", "Analytics"));
+    btn.className = `iconbtn ws-viewbar__btn${analyticsOpen ? " is-active" : ""}`;
     btn.setAttribute("aria-pressed", String(analyticsOpen));
     btn.setAttribute("aria-expanded", String(analyticsOpen));
-    btn.title = "Analytics — reference lines, trend, forecast, totals";
+    btn.title = "Analytics";
     btn.addEventListener("click", () => { analyticsOpen = !analyticsOpen; if (analyticsOpen) { openTool = null; formatOpen = false; } renderShelves(); });
     return btn;
   }
@@ -1146,8 +1150,7 @@ export function initDashboards() {
 
   function formatToggle() {
     const btn = iconButton("paint", "Format");
-    btn.className = `iconbtn ws-viewbar__btn ws-viewbar__btn--labelled${formatOpen ? " is-active" : ""}`;
-    btn.append(el("span", "ws-viewbar__label", "Format")); // shown from 1280 px up (dashboard.css), icon only below
+    btn.className = `iconbtn ws-viewbar__btn${formatOpen ? " is-active" : ""}`;
     btn.setAttribute("aria-pressed", String(formatOpen));
     btn.title = "Format";
     btn.setAttribute("aria-expanded", String(formatOpen));
@@ -1492,25 +1495,27 @@ export function initDashboards() {
     return panel;
   }
 
-  // Sort picker: one quiet button showing the current order ("↑ customers.name"); its menu picks the
-  // field (dimensions + measures in play) and the direction. Default: first field, ascending.
-  // Choosing re-runs the query (server ORDER BY).
+  // Sort: an icon button (bars grading toward the sorted direction); its menu picks the field (dimensions + measures in play) and the direction.
+  // The current order lives in the button's aria-label / title, never as text. Default: first field, ascending. Choosing re-runs the query (server ORDER BY).
   function sortControl(dash, s) {
     const wrap = el("div", "menu ws-pick ws-pick--sort");
-    const btn = el("button", "ws-pick__btn"); btn.type = "button";
     const targets = sortTargets(s);
     const sum = sortSummary(targets, s.sort);
     if (!sum) {
-      btn.disabled = true; btn.title = "Add a field to sort";
-      btn.append(icon("sort"), el("span", "ws-pick__text", "Sort"));
+      // Nothing to sort yet: stays focusable (aria-disabled, never `disabled`) so its tip and a press both say why.
+      const btn = iconButton("sort", "Sort — add a field to sort");
+      btn.className = "iconbtn ws-viewbar__btn";
+      btn.title = "Sort — add a field to sort";
+      btn.setAttribute("aria-disabled", "true");
+      btn.addEventListener("click", () => toast("Add a field to sort.", "info"));
       wrap.append(btn);
       return wrap;
     }
     const { current, dir } = sum;
     const dirName = dir === "desc" ? "descending" : "ascending";
-    btn.title = "Sort";
-    btn.setAttribute("aria-label", `Sort: ${current.label}, ${dirName}`);
-    btn.append(icon(`sort-${dir}`), el("span", "ws-pick__text", current.label), caret());
+    const btn = iconButton(`sort-bars-${dir}`, `Sort: ${current.label}, ${dirName}`);
+    btn.className = "iconbtn ws-viewbar__btn";
+    btn.title = `Sort: ${current.label}, ${dirName}`;
     const list = el("div", "menu__list"); list.setAttribute("role", "menu"); list.setAttribute("aria-label", "Sort"); list.hidden = true;
     list.append(el("div", "menu__heading", "Sort by"));
     for (const t of targets)
@@ -1555,7 +1560,7 @@ export function initDashboards() {
     return b;
   }
   // A pick re-renders the chart head; put focus back on the (new) picker button.
-  function focusPicker(cls) { headEl.querySelector(`.${cls} .ws-pick__btn`)?.focus(); }
+  function focusPicker(cls) { headEl.querySelector(`.${cls} > button`)?.focus(); } // the picker's trigger is its first child
 
   function shelf(label, kind, pills, onDrop, note) {
     const reorderable = kind === "columns" || kind === "rows"; // only field shelves reorder
@@ -1881,12 +1886,29 @@ export function initDashboards() {
   // Switch a filter's operator (the pill's menu and the card's menu both): top-N ranks by the first shelf measure until another is picked; a list / range gets its empty values.
   function setFilterOp(s, f, op) {
     f.op = op;
-    if (f.op === "top" && !f.topBy) {
-      const e = planMeasures(s).find((m) => m.role === "shelf");
-      if (e) f.topBy = topByRef(e, calcFieldCtx());
+    if (isRanking(op)) { // top-N and the by-field condition both rank by a measure: the first shelf measure until another is picked
+      if (!f.topBy) {
+        const e = planMeasures(s).find((m) => m.role === "shelf");
+        if (e) f.topBy = topByRef(e, calcFieldCtx());
+      }
+      if (op === "condition") f.cmp ??= ">";
     }
+    if (op !== "condition") delete f.cmp;
+    if (op === "isnull" || op === "notnull") { delete f.value; delete f.values; delete f.param; } // a test: no value to keep
+    if (op !== "in" && op !== "notin") delete f.part; // a date part goes with a list only
     if ((f.op === "in" || f.op === "notin") && !Array.isArray(f.values)) f.values = [];
     if (f.op === "between" && !Array.isArray(f.values)) f.values = ["", ""];
+  }
+  // Switching the dialog's tab (D196): the tab's own operator, its fields, and the defaults every operator starts with.
+  function enterTab(s, f, tab) { applyPatch(f, switchTab(f, tab)); setFilterOp(s, f, f.op); }
+  // The Filters tile's pill for a measure filter: the measure and its threshold ("sum amount ≥ 1,000"); the × takes the filter off the measure.
+  function measureFilterPill(dash, s, m) {
+    const label = measureLabel(m), badge = havingBadge(m.having);
+    const p = pill(`${label} ${badge}`.trim(), () => { delete m.having; sliderSpans.delete(spanKey(s, m)); commit(dash, s); });
+    filterWords(p, label, "", badge);
+    if (checkHaving(m.having).state === "invalid") { p.classList.add("ws-pill--invalid"); p.prepend(icon("warning", { size: 14 })); p.title = checkHaving(m.having).error; }
+    p.prepend(el("span", "ws-pill__badge", "Measure"));
+    return p;
   }
   function filterPill(dash, s, f, i, list) {
     if (f.op === "notmark") return markExcludePill(dash, s, f, i, list);
@@ -2104,6 +2126,7 @@ export function initDashboards() {
     });
     return b;
   }
+  const PERIOD_PRESET_SET = new Set(PRESET_CHOICES.filter(([v]) => v !== "custom").map(([v]) => v)); // the ten presets a relative filter may still hold
   function filterValueControl(dash, s, f) {
     if (f.param && f.op !== "top") {
       const sel = el("select", "select select--light ws-pill__paramsel");
@@ -2124,16 +2147,10 @@ export function initDashboards() {
       sel.addEventListener("change", () => { f.values = [...sel.selectedOptions].map((o) => o.value); commit(dash, s); });
       return wrap;
     }
-    // Relative date — a period preset; top-N — n, the ranking measure, top or bottom.
-    if (f.op === "relative") {
-      const choices = PRESET_CHOICES.filter(([v]) => v !== "custom");
-      const sel = select(choices.map(([v]) => v), f.value || "", "ws-pill__rel", `Date range for ${nameOf(f)}`);
-      if (!f.value) { sel.prepend(new Option("Pick…", "")); sel.value = ""; }
-      for (const o of sel.options) { const c = choices.find(([v]) => v === o.value); if (c) o.textContent = c[1].toLowerCase(); }
-      sel.addEventListener("change", () => { f.value = sel.value; commit(dash, s); });
-      return sel;
-    }
+    // Relative dates (Tableau): a sentence — Last / This / Next / To date, how many, which unit — or one of the presets; top-N — n, the ranking measure, top or bottom.
+    if (f.op === "relative") return relativeControl(dash, s, f);
     if (f.op === "top") return topControl(dash, s, f);
+    if (f.op === "condition") return conditionControl(dash, s, f);
     if (f.op === "between") {
       const wrap = el("span", "ws-pill__range");
       const lo = el("input", "input ws-pill__val"); lo.placeholder = "From"; lo.value = f.values?.[0] ?? "";
@@ -2182,6 +2199,69 @@ export function initDashboards() {
     return note;
   }
   // Top-N editor: [top|bottom] [n] by [measure on the shelves].
+  // The Relative dates tab's editor (D197): "Last [3] [months]", "This [year]", "Next [2] [weeks]", "To date [year]" — or a preset ("Last 30 days"). Every edit applies at once.
+  function relativeControl(dash, s, f) {
+    const wrap = el("div", "ws-frel");
+    const cur = parseRelative(f.value) ?? { kind: "last", n: 1, unit: "month" };
+    const row = el("div", "ws-fpanel__row");
+    const kind = el("select", "select select--light ws-frel__kind");
+    kind.setAttribute("aria-label", `Which period of ${nameOf(f)}`);
+    for (const [v, t] of REL_KINDS) kind.add(new Option(t, v, false, v === cur.kind));
+    const n = el("input", "input ws-pill__val ws-pill__topn ws-frel__n");
+    n.value = String(cur.n); n.inputMode = "numeric"; n.maxLength = 3;
+    n.setAttribute("aria-label", `How many for ${nameOf(f)}`);
+    n.hidden = cur.kind === "this" || cur.kind === "todate"; // one current unit: nothing to count
+    const unit = el("select", "select select--light ws-frel__unit");
+    unit.setAttribute("aria-label", `Unit of time for ${nameOf(f)}`);
+    const one = cur.kind === "this" || cur.kind === "todate" || cur.n === 1;
+    for (const [v, plural] of REL_UNITS) unit.add(new Option(one ? v : plural, v, false, v === cur.unit));
+    const apply = () => {
+      const count = String(n.value).trim();
+      if (!n.hidden && !(/^\d{1,3}$/.test(count) && Number(count) >= 1 && Number(count) <= REL_MAX)) { fieldError(n, `Enter a whole number from 1 to ${REL_MAX}.`); return; }
+      f.value = relativeValue(kind.value, Number(count) || 1, unit.value);
+      commit(dash, s);
+    };
+    kind.addEventListener("change", apply); n.addEventListener("change", apply); unit.addEventListener("change", apply);
+    row.append(kind, n, unit);
+    const choices = PRESET_CHOICES.filter(([v]) => v !== "custom");
+    const preset = select(choices.map(([v]) => v), PERIOD_PRESET_SET.has(f.value) ? f.value : "", "ws-pill__rel", `Preset date range for ${nameOf(f)}`);
+    if (!PERIOD_PRESET_SET.has(f.value)) { preset.prepend(new Option("Preset…", "")); preset.value = ""; }
+    for (const o of preset.options) { const c = choices.find(([v]) => v === o.value); if (c) o.textContent = c[1].toLowerCase(); }
+    preset.addEventListener("change", () => { if (preset.value) { f.value = preset.value; commit(dash, s); } });
+    wrap.append(row, preset);
+    return wrap;
+  }
+  // Condition → By field (Tableau): keep the field's members whose aggregate of a measure compares true with a number — "by sum amount ≥ 1000".
+  function conditionControl(dash, s, f) {
+    const wrap = el("span", "ws-pill__top");
+    const cmp = el("select", "select select--light ws-pill__cmp");
+    cmp.setAttribute("aria-label", `How to compare for ${nameOf(f)}`);
+    for (const v of CONDITION_CMPS) cmp.add(new Option(`${CMP_SYMBOLS[v]} ${OP_WORDS[v]}`, v, false, v === (f.cmp ?? ">")));
+    cmp.addEventListener("change", () => { f.cmp = cmp.value; commit(dash, s); });
+    const n = el("input", "input ws-pill__val ws-pill__topn");
+    n.value = f.value ?? ""; n.inputMode = "decimal"; n.placeholder = "Number"; n.maxLength = 40;
+    n.setAttribute("aria-label", `Number to compare with for ${nameOf(f)}`);
+    n.addEventListener("change", () => { f.value = n.value.trim(); commit(dash, s); });
+    wrap.append(rankMeasureSelect(dash, s, f, `Measure to test for ${nameOf(f)}`, "add a measure to test"), cmp, n);
+    return wrap;
+  }
+  // The measure a ranking filter (top-N, by-field condition) reads: a select of the shelf measures, the first one by default.
+  function rankMeasureSelect(dash, s, f, ariaLabel, emptyText) {
+    const measures = planMeasures(s).filter((e) => e.role === "shelf");
+    const opts = measures.map((e) => [topByKey(e), measureName({ ...e.field, agg: e.agg })]);
+    const cur = f.topBy ? topByKey({ field: typeof f.topBy.calc === "string" ? { calc: f.topBy.calc } : f.topBy, agg: f.topBy.agg ?? (typeof f.topBy.calc === "string" ? undefined : "sum") }) : "";
+    const by = el("select", "select select--light ws-pill__topby");
+    by.setAttribute("aria-label", ariaLabel);
+    if (!opts.length) by.append(new Option(emptyText, ""));
+    for (const [v, t] of opts) { const o = new Option(`by ${t}`, v); if (v === cur) o.selected = true; by.add(o); }
+    // Default to the first shelf measure the first time.
+    if (!f.topBy && measures[0]) { f.topBy = topByRef(measures[0], calcFieldCtx()); }
+    by.addEventListener("change", () => {
+      const e = measures.find((m) => topByKey(m) === by.value);
+      if (e) { f.topBy = topByRef(e, calcFieldCtx()); commit(dash, s); }
+    });
+    return by;
+  }
   function topControl(dash, s, f) {
     const wrap = el("span", "ws-pill__top");
     const dir = select(["top", "bottom"], f.bottom ? "bottom" : "top", "ws-pill__topdir", `Top or bottom for ${nameOf(f)}`);
@@ -2198,20 +2278,7 @@ export function initDashboards() {
       n.setAttribute("aria-label", `How many for ${nameOf(f)}`);
       n.addEventListener("change", () => { f.value = n.value.trim(); commit(dash, s); });
     }
-    const measures = planMeasures(s).filter((e) => e.role === "shelf");
-    const opts = measures.map((e) => [topByKey(e), measureName({ ...e.field, agg: e.agg })]);
-    const cur = f.topBy ? topByKey({ field: typeof f.topBy.calc === "string" ? { calc: f.topBy.calc } : f.topBy, agg: f.topBy.agg ?? (typeof f.topBy.calc === "string" ? undefined : "sum") }) : "";
-    const by = el("select", "select select--light ws-pill__topby");
-    by.setAttribute("aria-label", `Rank ${nameOf(f)} by`);
-    if (!opts.length) by.append(new Option("add a measure to rank by", ""));
-    for (const [v, t] of opts) { const o = new Option(`by ${t}`, v); if (v === cur) o.selected = true; by.add(o); }
-    // Default to the first shelf measure the first time.
-    if (!f.topBy && measures[0]) { f.topBy = topByRef(measures[0], calcFieldCtx()); }
-    by.addEventListener("change", () => {
-      const e = measures.find((m) => topByKey(m) === by.value);
-      if (e) { f.topBy = topByRef(e, calcFieldCtx()); commit(dash, s); }
-    });
-    wrap.append(dir, n, by);
+    wrap.append(dir, n, rankMeasureSelect(dash, s, f, `Rank ${nameOf(f)} by`, "add a measure to rank by"));
     const bind = paramBinding(dash, s, f);
     if (bind) wrap.append(bind);
     return wrap;
@@ -2272,11 +2339,34 @@ export function initDashboards() {
   // The Filters flyout's cards (D195): one clickable card per filter — the field's name, nothing else — that opens the filter's dialog (its values as checkboxes, or its operator and value box).
   // Same objects as the Filters tile's pills, so the two always agree. There is no strip of cards above the chart (D189).
   const cardButtons = new WeakMap(); // a filter → its card's button, so the dialog hands focus back to it
+  // Filters on an aggregated measure (Tableau's measure filter: "keep groups where sum amount is at least 1000") live on the measure pill as `having`, apart from `s.filters`; the flyout lists them as cards too.
+  const measureFilters = (s) => [...s.columns, ...s.rows].filter((m) => m.having && checkHaving(m.having).state !== "empty");
+  const measureLabel = (m) => measureName({ ...m, agg: m.agg ?? "sum" });
+  function measureFilterCard(dash, s, m) {
+    const chk = checkHaving(m.having), label = measureLabel(m);
+    const card = el("div", `ws-fcard${chk.state === "invalid" ? " is-invalid" : ""}`);
+    const main = el("button", "ws-fcard__main");
+    main.type = "button"; main.setAttribute("aria-haspopup", "dialog");
+    main.title = chk.state === "invalid" ? `${chk.error} — click to edit` : `Edit the filter on ${label}`;
+    main.append(el("span", "ws-fcard__name", label), el("span", "ws-pill__badge", "Measure"));
+    if (chk.state === "invalid") main.append(icon("warning", { size: 14 }));
+    main.addEventListener("click", () => openFilterDialog(dash, s, m, null, { measure: label }));
+    cardButtons.set(m, main);
+    const tools = el("div", "ws-fcard__tools");
+    const rm = iconButton("close", `Remove the filter on ${label}`);
+    rm.classList.add("ws-fcard__menu");
+    rm.addEventListener("click", () => { delete m.having; sliderSpans.delete(spanKey(s, m)); commit(dash, s); });
+    tools.append(rm);
+    card.append(main, tools);
+    return card;
+  }
   function filterCards(dash, s) {
     const list = [...s.filters.map((f, i) => ({ f, i, src: s.filters })), ...sharedFilters.map((f, i) => ({ f, i, src: sharedFilters }))];
-    if (!list.length) return null;
+    const measures = measureFilters(s);
+    if (!list.length && !measures.length) return null;
     const row = el("div", "ws-fcards");
     row.setAttribute("aria-label", "Filter cards");
+    for (const m of measures) row.append(measureFilterCard(dash, s, m)); // a filter on an aggregated measure: its own source (the pill's `having`), its own editor
     for (const { f, i, src } of list) {
       const chk = checkFilter(f);
       const card = el("div", `ws-fcard${chk.state === "invalid" ? " is-invalid" : ""}`);
@@ -2305,12 +2395,338 @@ export function initDashboards() {
     return row;
   }
   // The filter's dialog (D195): what the card no longer shows. A list filter shows the mode (`Exclude`, when it is one) over a search box and ALL the field's distinct values as checkboxes (bounded: 200, golden rule 3);
-  // any other filter shows its operator beside its value box; an excluded mark shows its words. Every change applies at once, as it did in the flyout: there is no Cancel, Done / ✕ / Esc just close.
+  // any other filter shows its operator beside its value box; an excluded mark shows its words. Every change applies at once, as it did in the flyout; OK / Cancel / Apply / Reset (D199) keep or undo them.
   // Only this dialog can change the filter while it is open (it is modal), so a list ticks itself in place (memberList's sync) and the other editors are rebuilt after each commit (refreshFilterDialog).
-  let filterDlg = null; // { f, dlg, fill }
-  function openFilterDialog(dash, s, f, src) {
+  let filterDlg = null; // { f, dlg, body, fill, s, key, measure }
+  // The tab a filter is on (D196). `shapeKey` says when a switch has changed what the dialog shows, so it rebuilds then and a plain tick stays in place.
+  const tabsOf = (f) => tabsFor(f.category, { calc: isCalcPill(f) });
+  const shapeKey = (f) => `${tabOf(f, tabsOf(f))?.id}|${f.op}|${f.part ?? ""}|${memberMode(f) ?? ""}`;
+  const inPlace = (f) => Boolean(memberMode(f)) && f.part !== "year"; // a member list (or a date part's fixed list) ticks itself; the typed years are rebuilt to mark a bad value
+  // The tab bar — Tableau's filter dialog tabs. The one that is on says so in words (aria-selected), a bold underlined label and the tab panel's own content, never colour alone.
+  function tabBar(dash, s, f, tabs, active) {
+    const bar = el("div", "ws-ftabs");
+    bar.setAttribute("role", "tablist"); bar.setAttribute("aria-label", `Filter type for ${nameOf(f)}`);
+    const buttons = tabs.map((t) => {
+      const b = el("button", `ws-ftab${t === active ? " is-active" : ""}`, t.label);
+      b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(t === active)); b.tabIndex = t === active ? 0 : -1;
+      b.addEventListener("click", () => { if (t !== active) { enterTab(s, f, t); commit(dash, s); } });
+      return b;
+    });
+    buttons.forEach((b, i) => b.addEventListener("keydown", (e) => {
+      const to = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1 : null;
+      if (to == null) return;
+      e.preventDefault();
+      const next = buttons[(to + buttons.length) % buttons.length];
+      next.focus({ preventScroll: true }); next.click(); // focus first: the dialog rebuilds and puts it back on the control that held it
+    }));
+    bar.append(...buttons);
+    return bar;
+  }
+  // A choice among the operators one tab hosts ("is at least" / "is greater than", "From and to" / "Starting date" …), when it hosts more than one.
+  function opChoice(dash, s, f, tab) {
+    if (tab.ops.length < 2) return null;
+    const words = f.category === "temporal" ? { ...OP_WORDS, ...DATE_OP_WORDS } : OP_WORDS;
+    const sel = el("select", "select select--light ws-fcard__opsel");
+    sel.setAttribute("aria-label", `How to filter ${nameOf(f)}`);
+    for (const v of tab.ops) sel.add(new Option(words[v] ?? OP_LABELS[v] ?? v, v, false, v === f.op));
+    sel.addEventListener("change", () => { setFilterOp(s, f, sel.value); commit(dash, s); });
+    return sel;
+  }
+  // Special (Tableau): the missing value — Null values / Non-null values. "All values" is the General tab with nothing ticked.
+  function specialPanel(dash, s, f) {
+    const group = el("div", "ws-fradios");
+    group.setAttribute("role", "radiogroup"); group.setAttribute("aria-label", `Missing values of ${nameOf(f)}`);
+    for (const v of ["isnull", "notnull"]) {
+      const row = el("label", "ws-fcard__item");
+      const r = el("input"); r.type = "radio"; r.name = "fspecial"; r.checked = f.op === v; r.value = v;
+      r.addEventListener("change", () => { if (r.checked) { setFilterOp(s, f, v); commit(dash, s); } });
+      row.append(r, el("span", null, OP_WORDS[v]));
+      group.append(row);
+    }
+    return group;
+  }
+  // Date parts: a part (month, day of week, quarter, hour, year), Include / Exclude, and the part's values as checkboxes (the years are typed).
+  function partsPanel(dash, s, f, chk) {
+    const wrap = el("div", "ws-fpanel__parts");
+    const head = el("div", "ws-fpanel__row");
+    const part = el("select", "select select--light ws-fcard__opsel");
+    part.setAttribute("aria-label", `Date part of ${nameOf(f)}`);
+    for (const p of DATE_PARTS) part.add(new Option(p.label, p.id, false, p.id === f.part));
+    part.addEventListener("change", () => { f.part = part.value; f.values = []; commit(dash, s); });
+    const mode = el("select", "select select--light ws-fcard__opsel");
+    mode.setAttribute("aria-label", `Include or exclude the ${f.part} values`);
+    mode.add(new Option("Include", "in", false, f.op === "in")); mode.add(new Option("Exclude", "notin", false, f.op === "notin"));
+    mode.addEventListener("change", () => { f.op = mode.value; commit(dash, s); });
+    head.append(part, mode);
+    wrap.append(head);
+    const def = DATE_PARTS.find((p) => p.id === f.part);
+    if (def?.values) {
+      const list = el("div", "ws-fcard__list");
+      for (const { v, label } of def.values) {
+        const row = el("label", "ws-fcard__item");
+        const cb = el("input"); cb.type = "checkbox"; cb.checked = (f.values ?? []).includes(v);
+        cb.addEventListener("change", () => {
+          const set = new Set(f.values ?? []); if (cb.checked) set.add(v); else set.delete(v);
+          f.values = def.values.map((x) => x.v).filter((x) => set.has(x)); // the part's own order, never twice
+          commit(dash, s);
+          for (const r of list.querySelectorAll("span.ws-fcard__struck")) r.classList.remove("ws-fcard__struck");
+          if (f.op === "notin") for (const r of list.querySelectorAll("input:checked + span")) r.classList.add("ws-fcard__struck"); // Exclude: struck through as well as ticked
+        });
+        const text = el("span", f.op === "notin" && cb.checked ? "ws-fcard__struck" : null, label);
+        row.append(cb, text);
+        list.append(row);
+      }
+      wrap.append(list);
+    } else {
+      const years = el("input", "input ws-fcard__years"); // typed: 2023, 2024
+      years.value = (f.values ?? []).join(", "); years.placeholder = "2023, 2024"; years.maxLength = 200;
+      years.setAttribute("aria-label", `Years to ${f.op === "notin" ? "exclude" : "include"} for ${nameOf(f)}`);
+      years.addEventListener("change", () => { f.values = years.value.split(/[\s,;]+/).filter(Boolean); commit(dash, s); });
+      if (chk.state === "invalid") fieldError(years, chk.error);
+      wrap.append(years);
+    }
+    return wrap;
+  }
+  // General for a member list (D199): where the values come from — Select from list (the checklist), Custom value list (typed, one per line) or Use all (nothing selected) — then All / None over the
+  // list and the Exclude box. Which source is showing is the dialog's own state (`filterDlg.source`), not the filter's: a list with nothing selected and Use all are the same filter.
+  function generalPanel(dash, s, f) {
+    const wrap = el("div", "ws-fpanel__general");
+    const source = filterDlg?.source ?? "list", mode = memberMode(f);
+    const group = el("div", "ws-fradios ws-fradios--row");
+    group.setAttribute("role", "radiogroup"); group.setAttribute("aria-label", `Where the values of ${nameOf(f)} come from`);
+    const name = `fsrc-${Math.random().toString(36).slice(2, 8)}`;
+    const pick = (id) => { if (filterDlg) filterDlg.source = id; if (id === "all" && memberValues(f).length) { Object.assign(f, tickPatch(mode, [])); delete f.value; commit(dash, s); } filterDlg?.fill(); };
+    for (const [id, text] of [["list", "Select from list"], ["custom", "Custom value list"], ["all", "Use all"]]) {
+      const row = el("label", "ws-fopt");
+      const r = el("input"); r.type = "radio"; r.name = name; r.value = id; r.checked = id === source;
+      r.addEventListener("change", () => { if (r.checked) pick(id); });
+      row.append(r, el("span", null, text));
+      group.append(row);
+    }
+    wrap.append(group);
+    let list = null;
+    if (source === "list") { list = checklist(dash, s, f); wrap.append(list); }
+    else if (source === "custom") {
+      const area = el("textarea", "input ws-fpanel__custom");
+      area.rows = 6; area.value = customListText(memberValues(f)); area.placeholder = "One value per line";
+      area.setAttribute("aria-label", `Custom list of values for ${nameOf(f)}, one per line`);
+      const note = el("span", "ws-fcard__warn"); note.hidden = true;
+      area.addEventListener("change", () => {
+        const values = parseCustomList(area.value);
+        const typed = values.map((v) => filterValue(f.category, v, f.column)).find((r) => !r.ok); // each value as its field's type reads it (a number, a date …)
+        const bad = values.length > LIMITS.inValues ? `A list can hold at most ${LIMITS.inValues} values.` : typed ? typed.error : "";
+        note.hidden = !bad; note.textContent = bad;
+        if (bad) return; // not applied: the box keeps what was typed
+        Object.assign(f, tickPatch(mode, values)); delete f.value; commit(dash, s);
+      });
+      wrap.append(area, note);
+    } else wrap.append(el("span", "ws-note", `Every value of ${nameOf(f)} is used.`));
+    const foot = el("div", "ws-fpanel__row");
+    const all = makeButton("All", "btn btn--quiet"), none = makeButton("None", "btn btn--quiet");
+    all.disabled = none.disabled = source !== "list";
+    all.addEventListener("click", () => { if (!list.pickAll(true)) toast("There are too many values to select them all; use Use all, or tick the ones you want.", "info"); });
+    none.addEventListener("click", () => list.pickAll(false));
+    const ex = el("label", "ws-fopt");
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = mode === "exclude";
+    cb.addEventListener("change", () => { Object.assign(f, tickPatch(cb.checked ? "exclude" : "keep", memberValues(f))); delete f.value; commit(dash, s); });
+    ex.append(cb, el("span", null, "Exclude"));
+    foot.append(all, none, ex);
+    wrap.append(foot);
+    return wrap;
+  }
+  // The Summary box under the tabs (D199): the field and what the filter does, one row each. It follows the filter in place, so a tick that does not rebuild the dialog still updates it.
+  function fillSummary(box, f) {
+    const words = {
+      name: nameOf(f), operand: (x) => filterSummary(x),
+      measure: (x) => (x.topBy ? measureLabel(x.topBy) : ""),
+      op: (x) => (x.category === "temporal" ? { ...OP_WORDS, ...DATE_OP_WORDS }[x.op] : OP_WORDS[x.op]) ?? "",
+    };
+    box.replaceChildren();
+    for (const [k, v] of summaryRows(f, words)) { const row = el("div", "fdialog__sumrow"); row.append(el("dt", null, k), el("dd", null, v)); box.append(row); }
+  }
+  // The tab's own editor: the operator choice (when the tab hosts several), then the values. Every change applies at once, as before.
+  function filterPanel(dash, s, f, tab) {
+    const panel = el("div", "ws-fpanel");
+    panel.setAttribute("role", "tabpanel");
+    const chk = checkFilter(pv(f));
+    if (tab.id === "special") { panel.append(specialPanel(dash, s, f)); return panel; }
+    if (tab.id === "parts") { panel.append(partsPanel(dash, s, f, chk)); return panel; }
+    if (tab.id === "general" && memberMode(f)) { panel.append(generalPanel(dash, s, f)); return panel; }
+    const choice = opChoice(dash, s, f, tab);
+    if (choice) panel.append(choice);
+    if (memberMode(f)) panel.append(checklist(dash, s, f)); // the search box and every distinct value
+    else panel.append(filterValueEditor(dash, s, f, chk)); // the value box, with the reason marked on the box that failed
+    return panel;
+  }
+  // --- filters as controls on the chart (D198) -------------------------------------------------------------------------------------
+  // Tableau's "Show Filter": a filter marked `card: { mode }` is also drawn as a control above the chart — a list or dropdown of members (one or several), a wildcard box, a range or a slider.
+  // It is the SAME filter object the flyout card and the dialog edit (D195): the control writes the operator its mode needs and every edit goes through commit(). The controls live in their own
+  // element and keep their DOM while the filter changed only by their own hand (stateSig), so ticking a list never reloads it or loses the focus.
+  const qfCards = new WeakMap(); // a filter → { el, sig }
+  const rangeBounds = new Map(); // `${db}.${table}.${column}` → Promise<{ min, max } | null>: one bounded min / max read per field
+  function numericBounds(f) {
+    const k = `${f.db}.${f.table}.${f.column}`;
+    if (!rangeBounds.has(k)) {
+      const ref = (agg) => ({ db: f.db, table: f.table, column: f.column, agg });
+      rangeBounds.set(k, api.query({ from: { db: f.db, table: f.table }, joins: [], rowDimensions: [], columnDimensions: [], measures: [ref("min"), ref("max")], filters: [], limit: 1 })
+        .then((r) => { const [min, max] = (r.rows?.[0]?.values ?? []).map(Number); return Number.isFinite(min) && Number.isFinite(max) && max > min ? { min, max } : null; })
+        .catch(() => { rangeBounds.delete(k); return null; }));
+    }
+    return rangeBounds.get(k);
+  }
+  const quickList = (s) => [...s.filters.map((f) => ({ f, src: s.filters })), ...sharedFilters.map((f) => ({ f, src: sharedFilters }))].filter(({ f }) => quickMode(f));
+  function renderQuickFilters(dash, s) {
+    const host = document.getElementById("ws-qfilters");
+    if (!host) return;
+    const list = quickList(s);
+    const els = list.map(({ f, src }) => {
+      const mode = quickMode(f), sig = stateSig(f, mode, nameOf(f)), cached = qfCards.get(f);
+      if (cached && cached.sig === sig && cached.sheet === s.id) return cached.el;
+      const card = quickCard(dash, s, f, src, mode);
+      qfCards.set(f, { el: card, sig, sheet: s.id });
+      return card;
+    });
+    if (els.length !== host.children.length || els.some((e, i) => host.children[i] !== e)) host.replaceChildren(...els); // untouched controls are not moved (a move drops the focus)
+    toggle(host, els.length > 0);
+  }
+  // A control writes its patch onto the filter, records the signature it will draw next time (so the render that follows keeps its DOM), and commits.
+  const assignPatch = (f, patch) => { for (const [k, v] of Object.entries(patch ?? {})) { if (v === undefined) delete f[k]; else f[k] = v; } };
+  function quickApply(dash, s, f, patch, keepDom = true) {
+    assignPatch(f, patch);
+    const cached = qfCards.get(f);
+    if (cached && keepDom) cached.sig = stateSig(f, quickMode(f), nameOf(f));
+    commit(dash, s);
+  }
+  function quickCard(dash, s, f, src, mode) {
+    const card = el("div", "ws-qf");
+    const head = el("div", "ws-qf__head");
+    const label = nameOf(f);
+    head.append(el("span", "ws-qf__name", label));
+    const more = iconButton("more", `Options for the ${label} control`);
+    more.setAttribute("aria-haspopup", "menu"); more.setAttribute("aria-expanded", "false");
+    more.addEventListener("click", () => {
+      const r = more.getBoundingClientRect();
+      more.setAttribute("aria-expanded", "true");
+      openContextMenu({ x: r.right, y: r.bottom + 4, label: `Options for the ${label} control`, returnFocus: () => more, onClose: () => more.setAttribute("aria-expanded", "false"),
+        entries: () => [
+          ...modesFor(f).map((m) => ({ type: "radio", label: QUICK_LABELS[m], checked: m === quickMode(f), onSelect: () => { f.card = { mode: m }; assignPatch(f, modePatch(f, m)); qfCards.delete(f); commit(dash, s); } })),
+          { type: "sep" },
+          { type: "item", label: "Edit filter…", onSelect: () => openFilterDialog(dash, s, f, src) },
+          { type: "item", label: "Hide control", onSelect: () => { delete f.card; qfCards.delete(f); commit(dash, s); } },
+        ] });
+    });
+    head.append(more);
+    card.append(head, quickBody(dash, s, f, mode));
+    return card;
+  }
+  function quickBody(dash, s, f, mode) {
+    const name = nameOf(f), mode_ = memberMode(f) ?? "keep";
+    const write = (patch) => quickApply(dash, s, f, patch);
+    if (mode === "wildcard") {
+      const i = el("input", "input ws-qf__text"); i.type = "search"; i.placeholder = "Search"; i.maxLength = LIMITS.filterValue;
+      i.value = ["contains", "startsWith", "endsWith"].includes(f.op) ? f.value ?? "" : "";
+      i.setAttribute("aria-label", `Text to match in ${name}`);
+      i.addEventListener("change", () => write(wildcardPatch(f, i.value)));
+      return i;
+    }
+    if (mode === "slider" || mode === "range") return quickRange(dash, s, f, mode);
+    if (mode === "multi-list") {
+      const wrap = memberList(f, mode_, memberValues(f), (next) => write({ ...tickPatch(mode_, next), value: undefined }));
+      wrap.classList.add("ws-qf__members");
+      return wrap;
+    }
+    const box = el("div", "ws-qf__body");
+    const note = (t) => box.replaceChildren(el("span", "ws-note", t));
+    note("Loading…");
+    distinctOf(f).then((vals) => {
+      const members = vals.map((v) => (v == null ? "" : String(v)));
+      const aliases = metaOf(f).memberAliases;
+      const memberText = (v) => (v === "" ? "—" : aliasOf(aliases, v) ?? v);
+      if (mode === "single-dropdown") {
+        const sel = el("select", "select select--light ws-qf__select");
+        sel.setAttribute("aria-label", `Value of ${name}`);
+        sel.add(new Option("(All)", ""));
+        for (const v of members.slice(0, DISTINCT_SHOWN)) sel.add(new Option(memberText(v), v));
+        const own = f.op === "=" ? String(f.value ?? "") : "";
+        if (own && !members.includes(own)) sel.add(new Option(own, own));
+        sel.value = own;
+        sel.addEventListener("change", () => write(singlePatch(sel.value)));
+        box.replaceChildren(sel);
+      } else if (mode === "single-list") {
+        const list = el("div", "ws-fcard__list"); list.setAttribute("role", "radiogroup"); list.setAttribute("aria-label", `Value of ${name}`);
+        const own = f.op === "=" ? String(f.value ?? "") : "";
+        const group = `qf-${Math.random().toString(36).slice(2, 8)}`;
+        for (const v of ["(All)", ...members.slice(0, DISTINCT_SHOWN)]) {
+          const val = v === "(All)" ? "" : v;
+          const row = el("label", "ws-fcard__item");
+          const r = el("input"); r.type = "radio"; r.name = group; r.checked = val === own;
+          r.addEventListener("change", () => { if (r.checked) write(singlePatch(val)); });
+          row.append(r, el("span", null, v === "(All)" ? v : memberText(v)));
+          list.append(row);
+        }
+        box.replaceChildren(list);
+      } else { // multi-dropdown: a button that opens the checklist under it
+        const det = el("details", "ws-qf__dd");
+        const sum = el("summary", "ws-qf__sum", "");
+        const panel = memberList(f, mode_, memberValues(f), (next) => { write({ ...tickPatch(mode_, next), value: undefined }); sum.textContent = quickSummary(mode_, next); });
+        panel.classList.add("ws-qf__panel");
+        sum.textContent = quickSummary(mode_, memberValues(f));
+        const place = () => { // under the button, in viewport coordinates (`fixed`, so the row's overflow never clips it)
+          const r = sum.getBoundingClientRect();
+          panel.style.left = `${r.left}px`; panel.style.top = `${r.bottom + 4}px`; panel.style.width = `${Math.max(r.width, 192)}px`; // 4px = --s1, 192px = 8 × --s6: what the stylesheet's min-width holds
+        };
+        const away = () => { det.open = false; };
+        det.addEventListener("toggle", () => {
+          const host = document.getElementById("ws-qfilters");
+          if (det.open) { place(); host?.addEventListener("scroll", away, { once: true }); panel.querySelector("input")?.focus({ preventScroll: true }); }
+          else host?.removeEventListener("scroll", away);
+        });
+        det.addEventListener("keydown", (e) => { if (e.key === "Escape" && det.open) { e.preventDefault(); e.stopPropagation(); det.open = false; sum.focus(); } });
+        det.append(sum, panel);
+        box.replaceChildren(det);
+      }
+    }).catch(() => note("(couldn't load values)"));
+    return box;
+  }
+  const quickSummary = (mode, values) => (values.length === 0 ? "(All)" : `${mode === "exclude" ? "Not " : ""}${values.length === 1 ? values[0] || "—" : `${values.length} selected`}`);
+  // A range: From / To boxes for any field; a numeric one also gets a slider over the field's own min and max (one bounded read, no filters).
+  function quickRange(dash, s, f, mode) {
+    const name = nameOf(f), wrap = el("div", "ws-qf__body");
+    const [lo0, hi0] = f.op === "between" && Array.isArray(f.values) ? f.values : ["", ""];
+    const box = el("span", "ws-pill__range");
+    const mk = (ph, aria, v) => { const i = el("input", "input ws-pill__val"); i.placeholder = ph; i.value = v ?? ""; i.maxLength = LIMITS.filterValue; if (f.category === "numeric") i.inputMode = "decimal"; i.setAttribute("aria-label", `${aria} value of ${name}`); return i; };
+    const lo = mk("From", "From", lo0), hi = mk("To", "To", hi0);
+    const send = () => quickApply(dash, s, f, rangePatch(lo.value, hi.value), false); // an edit of the boxes redraws, so a bad bound is marked by the dialog and the readout follows
+    lo.addEventListener("change", send); hi.addEventListener("change", send);
+    box.append(lo, el("span", "ws-pill__range-sep", "–"), hi);
+    wrap.append(box);
+    const chk = checkFilter(pv(f));
+    if (chk.state === "invalid") { wrap.append(el("span", "ws-fcard__warn", chk.error)); }
+    if (mode === "slider" && f.category === "numeric" && typeof f.calc !== "string") {
+      numericBounds(f).then((b) => {
+        if (!b) return; // no range to drag over (a calculation, a source with no catalog table, an empty or constant column): the From / To boxes remain
+        const step = sliderStep(b), decimals = Math.max(0, -Math.floor(Math.log10(step)));
+        const fmt = (v) => String(Number(Number(v).toFixed(decimals)));
+        const clamp = (v, d) => (Number.isFinite(Number(v)) && String(v).trim() !== "" ? Math.min(b.max, Math.max(b.min, Number(v))) : d);
+        const slider = el("span", "ws-pill__slider");
+        const mkr = (value, aria) => { const r = el("input", "ws-pill__slider-input"); r.type = "range"; r.min = b.min; r.max = b.max; r.step = step; r.value = value; r.setAttribute("aria-label", `${aria} slider of ${name}`); return r; };
+        const a = mkr(clamp(lo0, b.min), "From"), z = mkr(clamp(hi0, b.max), "To");
+        let timer = null;
+        const sync = (moved) => { if (Number(a.value) > Number(z.value)) (moved === a ? z : a).value = moved.value; lo.value = fmt(a.value); hi.value = fmt(z.value); };
+        for (const r of [a, z]) { r.addEventListener("input", () => sync(r)); r.addEventListener("change", () => { sync(r); clearTimeout(timer); timer = setTimeout(send, 500); }); } // a burst of arrow keys is one query
+        slider.append(a, z);
+        wrap.append(slider);
+      });
+    }
+    return wrap;
+  }
+  // The filter's dialog (D195, D196, D199): Tableau's tabs over the one editor each tab needs — General (the values as checkboxes), Wildcard, Condition, Top, Range, Special …; an excluded mark shows its words.
+  // A filter on an aggregated measure (`opts.measure`) opens its own editor here too. Every edit still applies at once (the chart is a live preview), but the dialog is a transaction: Apply keeps what is
+  // there so far, OK keeps it and closes, Cancel / ✕ / Esc put the filter back as it was at the last Apply (a filter a drop has just made goes altogether), Reset empties it.
+  // Only this dialog can change the filter while it is open (it is modal), so a list ticks itself in place (memberList's sync) and the other editors are rebuilt after each commit (refreshFilterDialog).
+  function openFilterDialog(dash, s, f, src, opts = {}) {
     closeFilterDialog(false);
-    const label = f.op === "notmark" ? "Excluded mark" : nameOf(f);
+    const label = opts.measure ?? (f.op === "notmark" ? "Excluded mark" : nameOf(f));
     const dlg = el("dialog", "dialog fdialog");
     const head = el("div", "fdialog__head");
     const title = el("h3", "ws-toolpanel__title");
@@ -2321,33 +2737,63 @@ export function initDashboards() {
     const close = iconButton("close", "Close");
     head.append(title, close);
     const body = el("div", "fdialog__body");
-    const foot = el("div", "dialog__foot");
-    const done = makeButton("Done", "btn btn--primary");
-    foot.append(done);
+    const summary = el("dl", "fdialog__summary");
+    const foot = el("div", "dialog__foot fdialog__foot");
+    const resetBtn = makeButton("Reset", "btn btn--quiet fdialog__reset"), ok = makeButton("OK", "btn btn--primary"), cancel = makeButton("Cancel", "btn"), apply = makeButton("Apply", "btn");
+    foot.append(resetBtn, ok, cancel, apply);
     dlg.append(head, body, foot);
+    // The transaction: what the filter (or, for a measure filter, its `having`) was at the last Apply.
+    const view = () => (opts.measure ? { having: f.having ?? null } : f);
+    let saved = snapshot(view());
+    const revert = () => {
+      if (!opts.measure) { restore(f, saved); return; }
+      if (saved.having == null) delete f.having; else f.having = JSON.parse(JSON.stringify(saved.having));
+    };
+    const sync = () => {
+      apply.disabled = !changed(view(), saved);
+      resetBtn.hidden = f.op === "notmark" || Boolean(opts.measure); // an excluded mark has nothing to empty; a measure filter's Reset would be Remove (no confirm, rule 12): its own Clear is in the editor
+      const shown = !opts.measure && f.op !== "notmark";
+      summary.hidden = !shown;
+      if (shown) fillSummary(summary, f);
+    };
     const fill = () => {
       body.replaceChildren();
-      if (memberMode(f)) {
-        if (memberMode(f) === "exclude") body.append(el("span", "ws-fcard__op", "Exclude")); // the mode in words: its ticked members are struck through (D190)
-        body.append(checklist(dash, s, f)); // the search box and every distinct value
-      } else if (f.op === "notmark") {
-        body.append(el("span", null, markExcludeWords(f.marks ?? []))); // every value of the mark, together
-      } else {
-        const row = el("div", "ws-fcard__body");
-        if (f.op !== "top") row.append(el("span", "ws-fcard__op", OP_LABELS[f.op] ?? f.op)); // top-N names itself
-        row.append(filterValueEditor(dash, s, f, checkFilter(pv(f)))); // the value box, with the reason marked on the box that failed
-        body.append(row);
-      }
+      if (opts.measure) { body.append(havingEditor(dash, s, f, opts.measure)); return; }
+      if (f.op === "notmark") { body.append(el("span", null, markExcludeWords(f.marks ?? []))); return; } // every value of the mark, together
+      const tabs = tabsOf(f), active = tabOf(f, tabs) ?? tabs[0];
+      if (filterDlg) filterDlg.key = shapeKey(f);
+      body.append(tabBar(dash, s, f, tabs, active), filterPanel(dash, s, f, active), summary);
+      sync();
     };
-    filterDlg = { f, dlg, body, fill, s };
+    filterDlg = { f, dlg, body, fill, sync, s, key: null, source: "list", measure: Boolean(opts.measure) };
     const finish = () => closeFilterDialog(true);
-    close.addEventListener("click", finish);
-    done.addEventListener("click", finish);
-    dlg.addEventListener("cancel", (e) => { e.preventDefault(); finish(); });
+    const leave = () => { // Cancel, ✕, Esc: the last Apply comes back; a filter made by the drop that opened this dialog is taken off again
+      if (opts.created) {
+        const i = s.filters.indexOf(f);
+        closeFilterDialog(false);
+        if (i >= 0) { s.filters.splice(i, 1); commit(dash, s); }
+        return;
+      }
+      const dirty = changed(view(), saved);
+      closeFilterDialog(true);
+      if (dirty) { revert(); commit(dash, s); }
+    };
+    close.addEventListener("click", leave);
+    cancel.addEventListener("click", leave);
+    ok.addEventListener("click", finish);
+    apply.addEventListener("click", () => { saved = snapshot(view()); opts.created = false; sync(); });
+    resetBtn.addEventListener("click", () => {
+      resetFilter(f);
+      if (filterDlg) filterDlg.source = "list";
+      commit(dash, s);
+      filterDlg?.fill();
+    });
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); leave(); });
     document.body.append(dlg);
     fill();
+    sync();
     openDialog(dlg);
-    (dlg.querySelector(".ws-fcard__search, input, select") ?? done).focus({ preventScroll: true });
+    (dlg.querySelector(".ws-fcard__search, .ws-ftab.is-active, input, select") ?? ok).focus({ preventScroll: true });
   }
   function closeFilterDialog(refocus) {
     if (!filterDlg) return;
@@ -2359,9 +2805,11 @@ export function initDashboards() {
   // After every render: the dialog follows its filter. A list syncs itself in place; the other editors are rebuilt (an invalid value is marked on its box) and the focus goes back to the same control.
   function refreshFilterDialog(s) {
     if (!filterDlg) return;
-    const { f, body, fill } = filterDlg;
-    if (!s.filters.includes(f) && !sharedFilters.includes(f)) { closeFilterDialog(false); return; }
-    if (memberMode(f)) return;
+    const { f, body, fill, measure, key, sync } = filterDlg;
+    const gone = measure ? !([...s.columns, ...s.rows].includes(f) && f.having) : !s.filters.includes(f) && !sharedFilters.includes(f);
+    if (gone) { closeFilterDialog(false); return; }
+    sync();
+    if (!measure && f.op !== "notmark" && key === shapeKey(f) && inPlace(f)) return; // same tab, same list: it ticked itself
     const controls = () => [...body.querySelectorAll("input, select, button")];
     const at = controls().indexOf(document.activeElement);
     fill();
@@ -2377,11 +2825,15 @@ export function initDashboards() {
     const entries = () => {
       const mode = memberMode(f), out = [];
       if (mode) out.push({ type: "radio", label: "Include values", checked: mode === "keep", onSelect: () => setMode("keep") }, { type: "radio", label: "Exclude values", checked: mode === "exclude", onSelect: () => setMode("exclude") }, { type: "sep" });
-      if (f.op !== "notmark") { // every operator the field's type allows, as on the Filters tile's pill (D194)
+      if (f.op !== "notmark") { // every operator the field's type allows (D194): the same list `tabsFor` groups into the dialog's tabs (a unit test pins that they are one set), so the two never drift
         const ops = opsFor(f.category, { calc: isCalcPill(f) });
         for (const v of ops.includes(f.op) ? ops : [...ops, f.op]) out.push({ type: "radio", label: OP_LABELS[v] ?? v, checked: v === f.op, onSelect: () => { setFilterOp(s, f, v); commit(dash, s); } });
         out.push({ type: "sep" });
       }
+      if (canShow(f)) out.push({ type: "check", label: "Show filter", checked: Boolean(f.card), onSelect: () => { // Tableau's Show Filter: also draw it as a control above the chart (D198)
+        if (f.card) { delete f.card; qfCards.delete(f); } else { const m = defaultMode(f); f.card = { mode: m }; assignPatch(f, modePatch(f, m)); }
+        commit(dash, s);
+      } }, { type: "sep" });
       if (f.op !== "notmark" && !isCalcPill(f)) out.push({ type: "check", label: "Apply on every dashboard", checked: src === sharedFilters, onSelect: () => toggleShared(dash, s, f, src, i) }, { type: "sep" });
       out.push({ type: "item", label: "Remove filter", onSelect: () => { src.splice(i, 1); commit(dash, s); } });
       return out;
@@ -2424,6 +2876,13 @@ export function initDashboards() {
       if (allBox) allBox.checked = isAll(values);
       for (const r of rows) { r.cb.checked = !r.cb.disabled && isTicked(mode, values, r.val); r.text.classList.toggle("ws-fcard__struck", mode === "exclude" && r.cb.checked); }
     };
+    let complete = false; // the whole list is on the screen (not cut at 200): only then can "All" select every value
+    wrap.pickAll = (on) => { // the dialog's All / None: All ticks every value (Exclude: out), None clears the selection. False when the list is cut, so the caller can say so.
+      if (on && !complete) return false;
+      values = on ? rows.filter((r) => !r.cb.disabled).map((r) => r.val) : [];
+      onValues(values); sync();
+      return true;
+    };
     const none = el("span", "ws-note", "No values match."); none.hidden = true;
     const applySearch = () => {
       let any = false;
@@ -2456,6 +2915,7 @@ export function initDashboards() {
         rows.push({ row, label: text, raw: val, cb, text: textEl, val });
       }
       box.append(none);
+      complete = vals.length <= DISTINCT_SHOWN && values.every((v) => seen.has(v));
       if (vals.length > DISTINCT_SHOWN) box.append(el("span", "ws-note", "Showing the first 200 values — search covers these."));
       if (!vals.length) box.append(el("span", "ws-note", "(no values)"));
       applySearch();
@@ -2586,7 +3046,9 @@ export function initDashboards() {
       if (problem) { toast(problem, "info"); return; }
       dash.sheet.filters.push(newCalcFilter(f));
     } else dash.sheet.filters.push(newFilter(f)); // a text dimension starts as an "in" list
+    const made = dash.sheet.filters[dash.sheet.filters.length - 1];
     commit(dash, dash.sheet);
+    openFilterDialog(dash, dash.sheet, made, dash.sheet.filters, { created: true }); // what to filter out is not decided by the drop (D199): the dialog asks, and Cancel takes the new filter off again
   }
   // Drop a field onto Color. Categorical fields are discrete (group-bys → coloured series; up to three, a mark's colour is its combination of members);
   // a numeric field is continuous (gradient — see colorMode/planMeasures) and replaces them all, as a dimension replaces a measure.
@@ -2642,9 +3104,10 @@ export function initDashboards() {
       { key: "angle", icon: "angle", label: "Angle", count: m.angle ? 1 : 0,
         pills: one(m.angle, () => { m.angle = null; commit(dash, s); }), onDrop: (f) => addAngle(dash, f),
         hint: "A radial magnitude — pie already maps its measure to angle" },
-      { key: "filters", icon: "filter", label: "Filters", count: s.filters.length + sharedFilters.length,
+      { key: "filters", icon: "filter", label: "Filters", count: s.filters.length + sharedFilters.length + measureFilters(s).length,
         pills: [...s.filters.map((f, i) => filterPill(dash, s, f, i, s.filters)),
           ...sharedFilters.map((f, i) => filterPill(dash, s, f, i, sharedFilters)),
+          ...measureFilters(s).map((m) => measureFilterPill(dash, s, m)),
           ],
         onDrop: (f) => addFilter(dash, f),
         hint: "Drop a field to filter the view by it — share a filter (link button) to apply it on every dashboard",

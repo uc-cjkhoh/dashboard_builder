@@ -135,7 +135,7 @@ try {
 
   // The Filters flyout is one clickable card per filter (D195): its ⋯ menu holds the operators; its dialog holds the members as checkboxes.
   const CARD = '#ws-toolfly .ws-fcard__main', DLG = 'dialog.fdialog[open]', ITEMS = `${DLG} .ws-fcard__item:not(.ws-fcard__all)`;
-  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
+  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn--primary').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
   const openCard = async () => { await closeDlg(); await ev(`document.querySelector('${CARD}').click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter dialog'); };
   const openMenu = async () => { await closeDlg(); await ev(`document.querySelector('#ws-toolfly .ws-fcard__menu').click()`); await waitFor(`document.querySelector('.ctx-menu') !== null`, 'card menu'); };
   const checkedRadios = () => ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio][aria-checked=true]')].map((o) => o.textContent.trim())`);

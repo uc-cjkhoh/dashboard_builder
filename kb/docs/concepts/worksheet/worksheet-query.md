@@ -61,7 +61,7 @@ Fields may come from **different tables**. The client finds a **join path** — 
 View data shows the rows **behind** a view. Two entry points open the rows dialog ([schema-browser.md § Row preview](../data-source/schema-browser.md#row-preview)):
 
 - the Export menu's **View data** — the whole view;
-- the tooltip's **View data** command — the hovered mark, and the selection bar's **View data** for one selected mark ([D192](../decisions/decisions-filters.md#d192--the-selection-is-a-list-of-marks-docked-in-a-bar-under-the-chart-replacing-the-card-at-the-click)).
+- the tooltip's **View data** command — the hovered mark, and the selection bar's **View data** for one selected mark ([D192](../../decisions/decisions-filters.md#d192--the-selection-is-a-list-of-marks-docked-in-a-bar-under-the-chart-replacing-the-card-at-the-click)).
 
 It shows the first **100** rows (server cap 1000) of the view's **base table** — the table of its **first measure** (the fact table, e.g. orders), else the first table the view uses when there is no measure (D95) — from `POST /api/rows` ([api.md § Rows](../../reference/api.md#rows)).
 

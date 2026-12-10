@@ -415,6 +415,15 @@ public sealed partial class ClickHouseGateway
         return $"{expr} IN (SELECT {expr}{from}{others} GROUP BY {expr} ORDER BY {rank} {(f.Bottom == true ? "ASC" : "DESC")} LIMIT {n})";
     }
 
+    /// <summary>A ranking filter's condition: top-N (the members ranked by <paramref name="rank"/>) or by-field (the members whose aggregate compares true with the bound number).</summary>
+    internal static string RankedCondition(string expr, string from, string others, string rank, QueryFilter f, int i, List<(string Name, string Type, object Value)> parameters)
+    {
+        if (!string.Equals(f.Op, "condition", StringComparison.OrdinalIgnoreCase)) return TopCondition(expr, from, others, rank, f);
+        if (f.Cmp is null || !Operators.TryGetValue(f.Cmp, out var sqlOp) || !RequestRules.ConditionOps.Contains(f.Cmp)) throw new UnknownIdentifierException("Unknown operator.");
+        parameters.Add(($"cv{i}", "Float64", double.Parse(f.Value!, NumberStyles.Float, CultureInfo.InvariantCulture)));
+        return $"{expr} IN (SELECT {expr}{from}{others} GROUP BY {expr} HAVING {rank} {sqlOp} {{cv{i}:Float64}})";
+    }
+
     /// <summary>The HAVING clause (with its leading space; empty for none): each condition compares one SELECT measure alias
     /// (<c>v{n}</c>, built here from a validated index — never client text) with Float64 values bound as <c>h{i}</c> / <c>h{i}a</c> / <c>h{i}b</c>.
     /// Operators come from <see cref="BuildCondition"/>'s whitelist narrowed by <see cref="RequestRules.HavingOps"/>.</summary>
@@ -527,10 +536,24 @@ public sealed partial class ClickHouseGateway
     internal static string BuildCondition(
         string? op, string paramBase, string expr, string category, string column, string field,
         string? value, IReadOnlyList<string>? values, List<(string Name, string Type, object Value)> parameters,
-        bool dateOnly = false)
+        bool dateOnly = false, string? part = null)
     {
+        (int Lo, int Hi)? partRange = null;
+        if (part is not null)
+        {
+            // A discrete date part (Tableau's Discrete dates): the whitelisted function of the column, compared with whole numbers of that part's range.
+            if (!string.Equals(op, "in", StringComparison.OrdinalIgnoreCase) && !string.Equals(op, "notin", StringComparison.OrdinalIgnoreCase))
+                throw new RequestValidationException("A date part goes with 'in' or 'not in' only.", field);
+            if (category != ClickHouseType.Temporal) throw new RequestValidationException($"A date part needs a date column — {column} isn't one.", field);
+            if (!RequestRules.FilterParts.TryGetValue(part, out var range)) throw new RequestValidationException("Unknown date part.", field);
+            expr = part == "year" ? $"toYear({expr})" : DatePartExpression(part, expr, dateOnly)!;
+            category = ClickHouseType.Numeric; partRange = range;
+        }
         switch ((op ?? string.Empty).ToLowerInvariant())
         {
+            // A test for the missing value: no parameter, and the shape rule has refused any value sent with it.
+            case "isnull": return $"isNull({expr})";
+            case "notnull": return $"isNotNull({expr})";
             // Text match: case-insensitive, the text bound as a String — no LIKE pattern to escape.
             case "contains" or "startswith" or "endswith":
             {
@@ -544,13 +567,15 @@ public sealed partial class ClickHouseGateway
                     _ => $"endsWith(lowerUTF8({expr}), lowerUTF8({{{paramBase}:String}}))",
                 };
             }
-            case "top":
-                throw new RequestValidationException("Top-N filters apply to the worksheet query only.", field);
+            case "top" or "condition":
+                throw new RequestValidationException("Top-N and by-field filters apply to the worksheet query only.", field);
             case "in" or "notin":
             {
                 var negate = string.Equals(op, "notin", StringComparison.OrdinalIgnoreCase);
                 var typed = (values ?? []).Select(v => FilterValues.Coerce(category, column, v ?? "", field, dateOnly)).ToList();
                 if (typed.Count == 0) throw new RequestValidationException("Pick at least one value.", field);
+                if (partRange is { } pr && typed.Any(t => t.Value is not double d || d != Math.Floor(d) || d < pr.Lo || d > pr.Hi))
+                    throw new RequestValidationException($"A {part} is a whole number from {pr.Lo} to {pr.Hi}.", field);
                 var type = typed[0].Type;
                 object arr = type switch
                 {
@@ -1475,7 +1500,7 @@ public sealed partial class ClickHouseGateway
         for (var i = 0; i < filters.Length; i++)
         {
             var f = filters[i];
-            if (string.Equals(f.Op, "top", StringComparison.OrdinalIgnoreCase)) { tops.Add((f, i)); continue; } // after the others
+            if (RequestRules.IsRanking(f.Op)) { tops.Add((f, i)); continue; } // after the others
             if (f.Calc is { } fCalc)
             {
                 // Row-level calculation → WHERE, with its own literals (prefix c{n}) and the compared values bound as p{i}.
@@ -1485,7 +1510,7 @@ public sealed partial class ClickHouseGateway
             }
             var expr = await CastedAsync(f.Db, f.Table, f.Column, f.Cast, $"filters[{i}]"); // validates + quotes the column; cast
             AddCondition(f, BuildCondition(f.Op, $"p{i}", expr, CategoryOfRef(f.Db, f.Table, f.Column, f.Cast), f.Column, $"filters[{i}]", f.Value, f.Values, parameters,
-                DateOnlyOfRef(f.Db, f.Table, f.Column, f.Cast)));
+                DateOnlyOfRef(f.Db, f.Table, f.Column, f.Cast), f.Part));
         }
         // Top-N filters: the column's members ranked by an aggregate over the same joins and the other
         // filters — `col IN (SELECT col … GROUP BY col ORDER BY agg DESC LIMIT n)`. Column and measure are
@@ -1500,7 +1525,7 @@ public sealed partial class ClickHouseGateway
             {
                 // Compiled once; its literals join `parameters`, which the page and total statements carry.
                 rank = CalcSql.CalcMeasureSql(by.Agg, await CompileCalcAsync(byCalc, $"filters[{i}].topBy"), $"filters[{i}].topBy", sampled, approximate).Sql;
-                conditions.Add(TopCondition(expr, from.ToString(), others, rank, f));
+                conditions.Add(RankedCondition(expr, from.ToString(), others, rank, f, i, parameters));
                 continue;
             }
             var agg = (by.Agg ?? "sum").ToLowerInvariant();
@@ -1518,7 +1543,7 @@ public sealed partial class ClickHouseGateway
                 var byExpr = await CastedAsync(by.Db, by.Table, by.Column, by.Cast, $"filters[{i}].topBy");
                 rank = PlainRankSql(agg, byExpr, agg == "percentile" ? BindFraction(by.P, $"tp{i}", $"filters[{i}].topBy.p", parameters) : null);
             }
-            conditions.Add(TopCondition(expr, from.ToString(), others, rank, f));
+            conditions.Add(RankedCondition(expr, from.ToString(), others, rank, f, i, parameters));
         }
         var where = conditions.Count > 0 ? " WHERE " + string.Join(" AND ", conditions) : "";
         if (aggJ is not null) from.Clear().Append(aggJ.FromSql(aggJoin, aggOn));

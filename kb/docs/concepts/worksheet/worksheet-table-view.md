@@ -47,7 +47,7 @@ Every row is shown, a page at a time.
 
 ## Sort
 
-The view bar's **sort picker** (`sortControl`) shows the current order (`↑ customers.name`).
+The view bar's **Sort** icon button (`sortControl`) names the current order in its tooltip ("Sort: customers.name, ascending") and shows the direction in its glyph.
 
 - Its menu lists the in-play fields ("Sort by") and **Ascending / Descending**.
 - Default: ascending by the first field (`sortSummary` in `viewbar-model.js`).

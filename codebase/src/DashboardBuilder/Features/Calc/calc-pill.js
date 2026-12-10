@@ -93,7 +93,7 @@ export function usesCalc(sheet, id) {
   return sortPointsAt(sheet, id) || filtersUseCalc(sheet.filters, id);
 }
 
-const topByUses = (f, id) => f?.op === "top" && f.topBy?.calc === id;
+const topByUses = (f, id) => (f?.op === "top" || f?.op === "condition") && f.topBy?.calc === id;
 
 /** Whether a (sheet or shared) filter list holds a filter ON calculation `id` or a Top-N ranked by it. */
 export const filtersUseCalc = (filters, id) => (filters ?? []).some((x) => x?.calc === id || topByUses(x, id));

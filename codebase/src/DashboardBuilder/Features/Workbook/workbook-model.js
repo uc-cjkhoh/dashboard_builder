@@ -8,7 +8,7 @@ import { percentileError } from "../Dashboard/analytics-model.js";
 import { cleanHaving, checkHaving } from "../Dashboard/having-model.js";
 import { emptySheet, defaultFormat } from "../Core/store.js";
 import { LIMITS, text, isFraction } from "../Core/validate.js";
-import { aggsFor } from "../Dashboard/filter-rules.js";
+import { aggsFor, isRanking } from "../Dashboard/filter-rules.js";
 import { markExcludeProblem } from "../Dashboard/mark-exclude.js";
 import { CASTS } from "../Dashboard/cast-model.js";
 import { ZOOM_MIN, ZOOM_MAX } from "../Canvas/canvas-zoom.js";
@@ -48,7 +48,7 @@ import { cleanSteps, savedSteps } from "../Story/story-model.js";
 import { CALC_AGGS } from "../Calc/calc-pill.js";
 import { cleanAxisWidth } from "../Dashboard/axis-width-model.js";
 import {
-  CHART_TYPE_IDS, CATEGORIES, FILTER_OPS, NUMBER_FORMATS, DATE_FORMATS, LEGENDS, TOP_N, MAX_DECIMALS, DATE_BUCKETS, LINE_STYLES, HEATMAP_SHAPES, GANTT_LENGTHS, SECONDARY_TYPES, MARK_BORDER_COLOURS, MARKER_SHAPES, MAX_TARGET_MEASURE, TABLE_ALIGNS, BACKGROUNDS, TABLE_DENSITIES, TABLE_SHADES, FONTS,
+  CHART_TYPE_IDS, CATEGORIES, FILTER_OPS, CONDITION_CMPS, FILTER_PART_IDS, QUICK_MODE_IDS, NUMBER_FORMATS, DATE_FORMATS, LEGENDS, TOP_N, MAX_DECIMALS, DATE_BUCKETS, LINE_STYLES, HEATMAP_SHAPES, GANTT_LENGTHS, SECONDARY_TYPES, MARK_BORDER_COLOURS, MARKER_SHAPES, MAX_TARGET_MEASURE, TABLE_ALIGNS, BACKGROUNDS, TABLE_DENSITIES, TABLE_SHADES, FONTS,
   PERIOD_PRESETS, PERIOD_COMPARES, DATE_PARTS, DATE_LABELS, TABLE_CALCS, CALC_ALONG, FIT_MODES, REF_KINDS, TRENDS, FORECASTS, CF_MODES, CF_SCALES, CF_OPS, CF_TONES, CF_MAX_RULES, CF_MAX_MEASURES,
 } from "../Core/sheet-schema.js";
 
@@ -435,7 +435,7 @@ export function cleanFilters(list, where, issues, max, { calc = true } = {}) {
       return true;
     }
     // A sheet's filter may be on a calculated field (never a Top-N); a shared one may not (it must apply to every dashboard's own tables).
-    if (f.calc !== undefined && (!calc || (f.op === "top" || f.op === "relative"))) { issues.push(`${where}: a calculated field can't be used ${calc ? "in a Top-N or relative-date filter" : "as a shared filter"} — removed.`); return false; }
+    if (f.calc !== undefined && (!calc || isRanking(f.op) || f.op === "relative" || f.part !== undefined)) { issues.push(`${where}: a calculated field can't be used ${calc ? "in a Top-N, by-field, relative-date or date-part filter" : "as a shared filter"} — removed.`); return false; }
     const multi = f.op === "in" || f.op === "notin" || f.op === "between";
     if (FILTER_OPS.has(f.op) && !multi && f.value !== undefined && f.value !== null && typeof f.value !== "string") {
       issues.push(`${where}: the value of the filter on ${f.table}.${f.column} wasn't text — reset to empty.`); f.value = "";
@@ -443,7 +443,14 @@ export function cleanFilters(list, where, issues, max, { calc = true } = {}) {
     // A top-N filter must name its ranking measure.
     // A ranking by a calculation names it by id (db / table are empty); its agg, when present, is a row-level one.
     const calcTop = f.topBy && typeof f.topBy.calc === "string" && /^calc\d{1,6}$/.test(f.topBy.calc) && (f.topBy.agg === undefined || CALC_AGGS.includes(f.topBy.agg));
-    const okTop = f.op !== "top" || calcTop || (f.topBy && typeof f.topBy.calc !== "string" && isStr(f.topBy.db) && isStr(f.topBy.table) && isStr(f.topBy.column) && aggsFor("numeric").includes(f.topBy.agg ?? "sum") && (f.topBy.agg !== "percentile" || isFraction(f.topBy.p)));
+    const okTop = !isRanking(f.op) || calcTop || (f.topBy && typeof f.topBy.calc !== "string" && isStr(f.topBy.db) && isStr(f.topBy.table) && isStr(f.topBy.column) && aggsFor("numeric").includes(f.topBy.agg ?? "sum") && (f.topBy.agg !== "percentile" || isFraction(f.topBy.p)));
+    // A by-field condition compares with one of six operators; a date part goes with in / not in on a date field only and names one of the discrete parts; a null test carries no value.
+    if (f.op === "condition" && f.cmp !== undefined && !CONDITION_CMPS.has(f.cmp)) { issues.push(`${where}: the comparison of a by-field filter on ${f.table}.${f.column} wasn't one of = ≠ > ≥ < ≤ — reset to >.`); f.cmp = ">"; }
+    if (f.op !== "condition") delete f.cmp;
+    if (f.part !== undefined && !((f.op === "in" || f.op === "notin") && FILTER_PART_IDS.has(f.part) && (!f.category || f.category === "temporal"))) { issues.push(`${where}: the date part of the filter on ${f.table}.${f.column} was removed.`); delete f.part; f.values = []; }
+    if (f.op === "isnull" || f.op === "notnull") { delete f.value; delete f.values; delete f.param; }
+    // A filter shown on the chart keeps only its control's mode (one of the known ones); anything else is hidden again.
+    if (f.card !== undefined) { if (f.card && typeof f.card === "object" && QUICK_MODE_IDS.has(f.card.mode)) f.card = { mode: f.card.mode }; else { issues.push(`${where}: the control of the filter on ${f.table}.${f.column} was removed.`); delete f.card; } }
     const okShape = okTop && FILTER_OPS.has(f.op) && (multi ? Array.isArray(f.values) && f.values.every((v) => typeof v === "string") : true);
     if (!okShape) issues.push(`${where}: skipped a filter on ${f.table}.${f.column} with an unknown operator or value.`);
     return okShape;

@@ -105,7 +105,7 @@ export function evaluationInput(sheet, { sharedFilters = [], parameters = [], ca
     hasPage: Boolean(sh.pages),
     hasSelection: Boolean(sh.selection),
     hasPeriod: Boolean(sh.period?.column),
-    hasTopFilter: filters.some((f) => f.op === "top"),
+    hasTopFilter: filters.some((f) => f.op === "top" || f.op === "condition"),
     rowLevelCalcs: rowLevel.size,
     aggregateCalcs: aggregate.size,
     measureFilters: [...(sh.columns ?? []), ...(sh.rows ?? [])].filter((f) => checkHaving(f.having).state === "ok").length,
