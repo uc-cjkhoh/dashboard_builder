@@ -699,11 +699,24 @@
 .ws-ftab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ws-fpanel, .ws-fpanel__parts, .ws-fradios { display: grid; gap: var(--s2); }
 .ws-fpanel__row { display: flex; flex-wrap: wrap; gap: var(--s2); }
-/* D199: General's source choice, the typed list, the Summary box and the OK / Cancel / Apply footer */
+/* D200: the filter modal — tabs, the General list and its source choice, Wildcard / Condition / Top rows, the number / date boxes, the Summary box and the Reset · OK · Cancel · Apply footer */
+.fmodal { width: min(560px, calc(100vw - var(--s6) * 2)); }
 .ws-fpanel__general { display: grid; gap: var(--s2); }
 .ws-fradios--row { grid-auto-flow: column; justify-content: start; gap: var(--s4); }
+.ws-fopt { display: flex; align-items: center; gap: var(--s1); min-height: var(--s6); cursor: pointer; }
+.ws-fopt input { margin: 0; width: 16px; height: 16px; }
 .ws-fpanel__custom { width: 100%; resize: vertical; font: inherit; }
-.ws-fpanel__row { align-items: center; }
+.fmodal .ws-fcard__members { display: grid; gap: var(--s2); }
+.fmodal .ws-fcard__list.is-off, .fmodal .ws-fcard__members.is-off { opacity: .5; }
+.fmodal__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
+.fmodal__pick { display: flex; gap: var(--s2); }
+.fmodal__input { flex: 1 1 0; min-width: 0; }
+.fmodal__sel, .fmodal__by { width: auto; max-width: 100%; }
+.fmodal__range { margin: 0; padding: var(--s2) var(--s4) var(--s4); border: 1px solid var(--line); border-radius: var(--r); }
+.fmodal__range legend { padding: 0 var(--s1); color: var(--ink-3); }
+.fmodal__also { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.fmodal__unowned, .fmodal__errors { display: grid; gap: var(--s1); }
+.fmodal__errors:empty { display: none; }
 .fdialog__summary { display: grid; gap: var(--s1); margin: 0; padding: var(--s2) var(--s4); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
 .fdialog__sumrow { display: grid; grid-template-columns: calc(var(--s6) * 4) 1fr; gap: var(--s2); }
 .fdialog__sumrow dt { color: var(--ink-3); }
@@ -732,8 +745,6 @@
 .ws-fcard__struck { color: var(--ink-3); text-decoration: line-through; } /* Exclude: a selected member is struck through as well as ticked (never colour alone) */
 .ws-fcard__item { display: flex; align-items: center; gap: var(--s1); min-height: var(--s6); cursor: pointer; }
 .ws-fcard__item input { margin: 0; width: 16px; height: 16px; }
-.ws-fopt { display: flex; align-items: center; gap: var(--s1); min-height: var(--s6); cursor: pointer; } /* a General-tab option (source radio, Exclude): not a list member */
-.ws-fopt input { margin: 0; width: 16px; height: 16px; }
 .ws-pill__top { display: inline-flex; align-items: center; gap: var(--s1); }
 .ws-pill__topn { width: 64px; flex: none; }
 .ws-pill__topby, .ws-pill__topdir, .ws-pill__rel { height: 24px; font-size: var(--fs-body); max-width: 160px; }

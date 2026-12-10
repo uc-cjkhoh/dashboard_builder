@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tabsFor, tabOf, switchTab, applyPatch, tabsCover, partWord, DATE_PARTS } from "../../src/DashboardBuilder/Features/Dashboard/filter-tabs.js";
+import { partWord, DATE_PARTS } from "../../src/DashboardBuilder/Features/Dashboard/filter-tabs.js";
 import { opsFor, checkFilter, serverFilter, statFilters, isRanking, OP_LABELS } from "../../src/DashboardBuilder/Features/Dashboard/filter-rules.js";
 import { conflicts } from "../../src/DashboardBuilder/Features/Dashboard/filter-hints.js";
 import { filterSummary } from "../../src/DashboardBuilder/Features/Dashboard/pill-options.js";
@@ -8,70 +8,6 @@ import { cleanFilters } from "../../src/DashboardBuilder/Features/Workbook/workb
 
 const CATS = ["text", "numeric", "temporal", "boolean", "other"];
 const base = { db: "d", table: "t", column: "c" };
-
-test("every operator the field allows has a home tab, and a tab hosts nothing the field refuses", () => {
-  for (const c of CATS) for (const calc of [false, true]) assert.ok(tabsCover(c, calc), `${c} calc=${calc}`);
-});
-test("tab ids are unique per category and every tab has a start operator it hosts", () => {
-  for (const c of CATS) for (const calc of [false, true]) {
-    const tabs = tabsFor(c, { calc });
-    assert.equal(new Set(tabs.map((t) => t.id)).size, tabs.length, c);
-    for (const t of tabs) assert.ok(t.ops.includes(t.start), `${c}/${t.id}`);
-  }
-});
-test("Tableau's tabs: dimension General / Wildcard / Condition / Top; measure Range of Values / At Least / At Most / Special; date Relative dates / Range of dates / Individual dates", () => {
-  const labels = (c, o) => tabsFor(c, o).map((t) => t.label);
-  assert.deepEqual(labels("text").slice(0, 4), ["General", "Wildcard", "Condition", "Top"]);
-  assert.deepEqual(labels("numeric"), ["General", "Range of Values", "At Least", "At Most", "Special"]);
-  assert.deepEqual(labels("temporal").slice(0, 3), ["Relative dates", "Range of dates", "Individual dates"]);
-});
-test("a calculation has no Top, Condition, Relative dates or Date parts tab", () => {
-  const ids = (c) => tabsFor(c, { calc: true }).map((t) => t.id);
-  for (const c of CATS) for (const id of ["top", "condition", "relative", "parts"]) assert.ok(!ids(c).includes(id), `${c}/${id}`);
-});
-test("a filter opens on its operator's home tab; an in / not in over a date part opens on Date parts", () => {
-  const tabs = tabsFor("temporal");
-  assert.equal(tabOf({ ...base, op: "relative" }, tabs).id, "relative");
-  assert.equal(tabOf({ ...base, op: "between" }, tabs).id, "range");
-  assert.equal(tabOf({ ...base, op: "in" }, tabs).id, "general");
-  assert.equal(tabOf({ ...base, op: "in", part: "monthOfYear", values: ["1"] }, tabs).id, "parts");
-  assert.equal(tabOf({ ...base, op: "isnull" }, tabs).id, "special");
-  assert.equal(tabOf({ ...base, op: "notmark", marks: [] }, tabs), null);
-});
-test("every op of every category opens on some tab", () => {
-  for (const c of CATS) { const tabs = tabsFor(c); for (const op of opsFor(c)) assert.ok(tabOf({ ...base, op }, tabs), `${c}/${op}`); }
-});
-test("switching tabs: the operator is kept when the tab hosts it, else the tab's start; the old mode's values go", () => {
-  const tabs = tabsFor("numeric"), by = (id) => tabs.find((t) => t.id === id);
-  const f = { ...base, category: "numeric", op: "in", values: ["1", "2"] };
-  assert.equal(switchTab(f, by("general")).op, "in");                       // same tab: nothing changes
-  assert.deepEqual(switchTab(f, by("general")).values, undefined);          // …and nothing is reset (patch carries no values)
-  const range = switchTab(f, by("range"));
-  assert.deepEqual([range.op, range.values], ["between", ["", ""]]);
-  const least = switchTab({ ...base, op: "between", values: ["1", "2"] }, by("atleast"));
-  assert.deepEqual([least.op, least.value, least.values], [">=", "", undefined]);
-  const keep = switchTab({ ...base, op: ">", value: "5" }, by("atleast")); // > is hosted by At Least and keeps its value
-  assert.deepEqual([keep.op, keep.value], [">", undefined]);
-  const sp = switchTab({ ...base, op: "=", value: "9" }, by("special"));
-  assert.deepEqual([sp.op, sp.value, sp.values], ["isnull", undefined, undefined]);
-});
-test("switching to Date parts starts a month list; leaving it drops the part and its numbers", () => {
-  const tabs = tabsFor("temporal"), by = (id) => tabs.find((t) => t.id === id);
-  const f = applyPatch({ ...base, category: "temporal", op: "in", values: ["2024-01-01"] }, switchTab({ ...base, op: "in", values: ["2024-01-01"] }, by("parts")));
-  assert.deepEqual([f.op, f.part, f.values], ["in", "monthOfYear", []]);
-  const back = applyPatch({ ...f }, switchTab(f, by("general")));
-  assert.deepEqual([back.op, back.part, back.values], ["in", undefined, []]);
-});
-test("switching to Condition keeps a comparison and drops it again on leaving; Top and Condition share topBy", () => {
-  const tabs = tabsFor("text"), by = (id) => tabs.find((t) => t.id === id);
-  const c = applyPatch({ ...base, op: "in", values: ["a"] }, switchTab({ ...base, op: "in", values: ["a"] }, by("condition")));
-  assert.deepEqual([c.op, c.cmp, c.value, c.values], ["condition", ">", "", undefined]);
-  c.topBy = { db: "d", table: "t", column: "x", agg: "sum" };
-  const t = applyPatch({ ...c }, switchTab(c, by("top")));
-  assert.deepEqual([t.op, t.cmp, t.value, t.topBy], ["top", undefined, "", c.topBy]); // rank → rank keeps the measure
-  const g = applyPatch({ ...t }, switchTab(t, by("general")));
-  assert.equal(g.topBy, undefined);
-});
 
 test("null tests are ok with no value; they are labelled", () => {
   for (const op of ["isnull", "notnull"]) { assert.equal(checkFilter({ ...base, category: "numeric", op }).state, "ok"); assert.ok(OP_LABELS[op]); }

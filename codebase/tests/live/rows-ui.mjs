@@ -190,21 +190,18 @@ try {
   const menuItem = (label) => ev(`(() => { const x = document.querySelector('.ws-export .iconbtn'); x.click(); const i = [...document.querySelectorAll('.ws-export .menu__item')].find((m) => m.textContent.trim() === ${J(label)}); i.click(); return true; })()`);
 
   const filterTool = `document.querySelector('.ws-tool[aria-label^="Filters"]')`;
-  const opSelect = `document.querySelector('select[aria-label^="Filter operator for"]')`;
   const waitReq = async (n) => { for (let i = 0; i < 100 && rowReqs.length < n; i++) await b.sleep(50); return rowReqs.at(-1); };
 
   await check('View data (no selection): the base table with the view\'s own filters, limit 100', async () => {
     await dragChip('region', `__t.zone('rows')`);
     await dragChip('amount', `__t.zone('columns')`);
     await ev(`(() => { __t.drag(__t.chip('region'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'filter card');
-    await ev(`document.querySelector('#ws-toolfly .ws-fcard__menu').click()`); // the card's ⋯ menu holds the operators; its dialog the members (D195)
-    await waitFor(`!!document.querySelector('.ctx-menu')`, 'card menu');
-    await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].find((o) => o.textContent.trim() === 'not in').click()`);
-    await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').click()`);
-    await waitFor(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all)').length === 3`, 'members');
-    await ev(`(() => { const r = document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all) input'); r[0].click(); r[2].click(); return true; })()`);
-    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn--primary').click()`);
+    await waitFor(`!!document.querySelector('dialog.fdialog.fmodal[open]')`, 'the filter modal a drop opens (D200)');
+    await waitFor(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item').length === 3`, 'members');
+    await ev(`(() => { const r = document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item input'); r[0].click(); r[2].click(); return true; })()`);
+    await ev(`document.querySelector('dialog.fdialog[open] .fmodal__row input[type=checkbox]').click()`); // Exclude: the modal's "not in"
+    await ev(`[...document.querySelectorAll('dialog.fdialog[open] .dialog__foot button')].find((x) => x.textContent === 'OK').click()`); // a draft: the filter exists only once OK is clicked
+    await waitFor(`!document.querySelector('dialog.fdialog[open]')`, 'the modal closed');
     await waitFor(`document.querySelector('#ws-chart canvas, #ws-chart svg') !== null`, 'chart');
     rowReqs.length = 0;
     await menuItem('View data');

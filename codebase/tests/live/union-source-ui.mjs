@@ -207,15 +207,15 @@ try {
     await settle(400);
     queries.length = 0;
     await ev(`(() => { __t.drag(__t.in(${J(U)}, 'region'), document.querySelector('.ws-tool[aria-label^="Filters"]')); return true; })()`);
-    await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'filter card');
-    await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').click()`); // the card opens the filter's dialog, which lists the members (D195)
-    await waitFor(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all)').length === 3`, 'members listed');
+    await waitFor(`!!document.querySelector('dialog.fdialog.fmodal[open]')`, 'the filter modal a drop opens (D200)'); // a drop makes no filter and no card until Apply / OK
+    await waitFor(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item').length === 3`, 'members listed');
     const members = queries.find((q) => (q.measures ?? []).length === 0 && q.limit === 201);
     must(members && members.source?.kind === 'union' && members.rowDimensions[0].column === 'region' && members.joins.length === 0, `member query: ${J(members)}`);
     queries.length = 0;
-    await ev(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all) input')[1].click()`);
+    await ev(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item input')[1].click()`);
+    await ev(`[...document.querySelectorAll('dialog.fdialog[open] .dialog__foot button')].find((x) => x.textContent === 'OK').click()`); // a draft: the filter exists only once OK is clicked
+    await waitFor(`!document.querySelector('dialog.fdialog[open]')`, 'the modal closed');
     await settle(400);
-    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn--primary').click()`);
     const q = lastQuery();
     must(q.filters.length === 1 && q.filters[0].op === 'in' && J(q.filters[0].values) === J(['EU']) && q.source.kind === 'union', `filtered query: ${J(q)}`);
   });

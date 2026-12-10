@@ -1,5 +1,7 @@
-// Browser checks for the Filters flyout's member checklists (D187): ticked = in the view; Keep ticks its values, Exclude ticks all but its own, a tick edits the filter,
-// and the selection card's Keep only / Exclude become those filters (D188). (Set-up copied from labels-ui.mjs.): the real dev app (APP_URL, default http://localhost:5203)
+// Browser checks for the Filters flyout's member checklists in the filter modal (D187, D200): ticked = in the view (a draft until Apply / OK); Keep ticks its values, Exclude ticks all but its own
+// (the Exclude box over the General tab's list, ticked members struck through), a tick + Apply edits the filter, Cancel / Esc discard, and the selection card's Keep only / Exclude become those
+// filters (D188) which the card then opens in the modal. Also: one card per field, the card menu's Include / Exclude values and Remove filter, the excluded-mark dialog, and a design probe of the
+// cards and the modal (text list, Exclude, wildcard, number, excluded mark) in light / dark / One Dark. (Set-up copied from labels-ui.mjs.): the real dev app (APP_URL, default http://localhost:5203)
 // in headless Chromium, driven over the DevTools protocol (tests/live/cdp.mjs), every /api/* call answered by a mock — the mock
 // "server" even evaluates the calculation tree it is sent, so a group field's categories come from the tree the client built.
 // Run:  node tests/live/filter-members-ui.mjs   (start the app first: cd src/DashboardBuilder && dotnet run --no-launch-profile --urls http://localhost:5203)
@@ -118,16 +120,20 @@ try {
   // The Filters flyout is clickable cards (D195): a card opens its filter's dialog, which holds the checkboxes. `openFilters(n)` opens the flyout and card n's dialog (when it is not open already).
   const DLG = `dialog.fdialog[open]`;
   const dlgOpen = () => ev(`!!document.querySelector('${DLG}')`);
-  const closeDlg = async () => { if (await dlgOpen()) { await ev(`document.querySelector('${DLG} .dialog__foot .btn--primary').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'the dialog closed'); } };
+  // The modal closes with Cancel (a draft: nothing is kept); the small excluded-mark / measure dialog has only OK.
+  const closeDlg = async () => { if (await dlgOpen()) { await ev(`(document.querySelector('${DLG} .dialog__foot .btn:not(.btn--primary):not(.btn--quiet)') ?? document.querySelector('${DLG} .dialog__foot .btn--primary')).click()`); await waitFor(`!document.querySelector('${DLG}')`, 'the dialog closed'); } };
+  const btn = (t) => `[...document.querySelectorAll('${DLG} button')].find((x) => x.textContent === ${J(t)})`;
+  const click = (t) => ev(`${btn(t)}.click()`);
+  const applyDlg = async () => { await click('Apply'); await settle(300); }; // Apply: the draft reaches the sheet, the modal stays open
+  const okDlg = async () => { await click('OK'); await waitFor(`!document.querySelector('${DLG}')`, 'the modal closed'); await settle(300); };
   const openFilters = async (n = 0) => {
     if (!(await ev(`!!document.querySelector('#ws-toolfly .ws-fcard')`))) await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`);
     await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'flyout cards');
     if (!(await dlgOpen())) { await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__main')[${n}].click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'the filter dialog'); }
     await waitFor(`!!document.querySelector('${DLG} .ws-fcard__item, ${DLG} input, ${DLG} select, ${DLG} .fdialog__body > span')`, 'the dialog content');
   };
-  const items = () => ev(`[...document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all)')].filter((r) => !r.hidden).map((r) => [r.textContent.trim(), r.querySelector('input').checked, r.querySelector('input').disabled])`);
-  const allOf = () => ev(`document.querySelector('${DLG} .ws-fcard__all input').checked`);
-  const opSel = async () => { await openFilters(); return ev(`document.querySelector('${DLG} .ws-fpanel__row input[type=checkbox]')?.checked ? 'notin' : 'in'`); }; // the General tab's Exclude box (D199, it replaced the operator select of D196): ticked = notin
+  const items = async () => { await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length > 0`, 'the member list'); return ev(`[...document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all)')].filter((r) => !r.hidden).map((r) => [r.textContent.trim(), r.querySelector('input').checked, r.querySelector('input').disabled])`); };
+  const opSel = async () => { await openFilters(); return ev(`document.querySelector('${DLG} .fmodal__row input[type=checkbox]')?.checked ? 'notin' : 'in'`); }; // the General tab's Exclude box (D200): ticked = notin
   const heads = async () => { await openFilters(); return ev(`[document.querySelector('${DLG}').textContent.replace(/\\s+/g, ' ').trim()]`); };
   const untick = (i) => ev(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input')[${i}].click()`);
   const cardMenu = async (i, label) => { await closeDlg(); await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard .ws-fcard__menu')[${i}].click()`); await waitFor(`!!document.querySelector('.ctx-menu')`, 'the card menu'); await ev(`[...document.querySelectorAll('.ctx-menu .menu__item')].find((x) => x.textContent.trim() === ${J(label)}).click()`); await settle(); };
@@ -135,67 +141,81 @@ try {
   const sheetNow = () => ev(`import('/features/Core/store.js').then((m) => JSON.stringify({ f: m.activeWorksheet().sheet.filters, sel: m.activeWorksheet().sheet.selection }))`).then(JSON.parse); // read the sheet: an identical query from an earlier check is served from the cache
   const applyOnCard = async (fk) => { await waitFor(`!!document.querySelector('#ws-selbar [data-fk="${fk}"]')`, 'the selection card'); await ev(`document.querySelector('#ws-selbar [data-fk="${fk}"]').click()`); await openFilters(); };
 
-  await check('Include (`in`): the selected members are ticked and "(All)" is not; ticking another selects it too', async () => {
-    await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]`);
+  const fresh = async (code) => { await closeDlg(); await setSheet(`${base} ${code}`); await settle(); };
+  const vals = async () => (await sheetNow()).f.map((x) => [x.op, x.values]);
+
+  await check('Include (`in`): the selected members are ticked, there is no "(All)" row; ticking another and Apply selects it too (nothing reaches the sheet before)', async () => {
+    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]`);
     await openFilters();
     must(J(await items()) === J([['APAC', false, false], ['EU', true, false], ['US', false, false], ['constructor', false, false], ['—', false, false]]), J(await items()));
-    must((await allOf()) === false, '(All) is ticked while a member is selected');
+    must(await ev(`!document.querySelector('${DLG} .ws-fcard__all')`), 'an "(All)" row is still there');
     await untick(2); await settle();
+    must(J(await vals()) === J([['in', ['EU']]]), 'a tick reached the sheet before Apply: ' + J(await vals()));
+    await applyDlg();
+    must(J(await vals()) === J([['in', ['EU', 'US']]]), J(await vals()));
     must(J(last().filters.map((x) => [x.op, x.values])) === J([['in', ['EU', 'US']]]), J(last().filters));
   });
 
-  await check('Exclude (`notin`): the excluded members are ticked and struck through, the head says Exclude; ticking excludes another; the empty member can\'t be ticked', async () => {
-    await setSheet(`s.filters = [f('region', 'text', { op: 'notin', values: ['APAC'] })]`);
+  await check('Exclude (`notin`): the Exclude box is ticked, the excluded members are ticked and struck through; ticking excludes another (Apply); the empty member can\'t be ticked', async () => {
+    await fresh(`s.filters = [f('region', 'text', { op: 'notin', values: ['APAC'] })]`);
     await openFilters();
     must(J(await items()) === J([['APAC', true, false], ['EU', false, false], ['US', false, false], ['constructor', false, false], ['—', false, true]]), J(await items()));
-    must((await opSel()) === 'notin', 'the mode choice reads Exclude (is none of): ' + await opSel());
+    must((await opSel()) === 'notin', 'the Exclude box is not ticked: ' + await opSel());
     must(await ev(`[...document.querySelectorAll('${DLG} .ws-fcard__struck')].map((x) => x.textContent).join() === 'APAC' && getComputedStyle(document.querySelector('${DLG} .ws-fcard__struck')).textDecorationLine === 'line-through'`), 'the excluded member is not struck through');
-    await untick(1); await settle();
-    must(J(last().filters.map((x) => [x.op, x.values])) === J([['notin', ['APAC', 'EU']]]), J(last().filters));
-    await openFilters(); await untick(0); await settle(); // unticking APAC brings it back
-    must(J(last().filters.map((x) => [x.op, x.values])) === J([['notin', ['EU']]]), J(last().filters));
+    await untick(1); await applyDlg();
+    must(J(await vals()) === J([['notin', ['APAC', 'EU']]]), J(await vals()));
+    await untick(0); await applyDlg(); // unticking APAC brings it back
+    must(J(await vals()) === J([['notin', ['EU']]]), J(await vals()));
   });
 
-  await check('a single `!=` / `=` on a text field reads as a checklist and a tick turns it into the list', async () => {
-    await setSheet(`s.filters = [f('region', 'text', { op: '!=', value: 'EU' })]`);
+  await check('a single `!=` / `=` on a text field reads as a checklist and a tick + Apply turns it into the list; a blank `=` opens as the list with nothing ticked (no text box)', async () => {
+    await fresh(`s.filters = [f('region', 'text', { op: '!=', value: 'EU' })]`);
     await openFilters();
     must(J((await items()).map((r) => r[1])) === J([false, true, false, false, false]), J(await items()));
-    await untick(2); await settle();
-    must(J(last().filters.map((x) => [x.op, x.values])) === J([['notin', ['EU', 'US']]]), J(last().filters));
-    await setSheet(`s.filters = [f('region', 'text', { op: '=', value: 'US' })]`);
+    await untick(2); await applyDlg();
+    must(J(await vals()) === J([['notin', ['EU', 'US']]]), J(await vals()));
+    await fresh(`s.filters = [f('region', 'text', { op: '=', value: 'US' })]`);
     await openFilters();
     must(J((await items()).map((r) => r[1])) === J([false, false, true, false, false]), J(await items()));
-    await setSheet(`s.filters = [f('region', 'text', { op: '=', value: '' })]`);
-    await closeDlg(); await openFilters();
-    must(await ev(`!document.querySelector('${DLG} .ws-fcard__item') && !!document.querySelector('${DLG} .ws-pill__filter input')`), 'a blank `=` keeps its text box (in the dialog)');
+    await fresh(`s.filters = [f('region', 'text', { op: '=', value: '' })]`);
+    await openFilters();
+    must(J((await items()).map((r) => r[1])) === J([false, false, false, false, false]) && await ev(`!document.querySelector('${DLG} .ws-pill__filter input')`), 'a blank `=` is the list with nothing ticked: ' + J(await items()));
   });
 
-  await check('"(All)" is ticked while nothing is selected and clears the selection when clicked; the search box narrows the list and its text survives a tick; the card menu switches Include / Exclude values and removes the filter (D190)', async () => {
-    await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: [] })]`);
+  await check('nothing ticked is every value (no "(All)" row, no search box); All / None tick and clear the list; the card menu switches Include / Exclude values and removes the filter (D190)', async () => {
+    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: [] })]`);
     await openFilters();
-    must((await allOf()) === true && (await items()).every((r) => r[1] === false), '(All) with nothing selected: ' + J(await items()));
-    await ev(`(() => { const s = document.querySelector('${DLG} .ws-fcard__search'); s.value = 'ap'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-    must(J((await items()).map((r) => r[0])) === J(['APAC']), 'the search "ap": ' + J(await items()));
-    await untick(0); await settle(); // select APAC while the search is typed
-    must(await ev(`document.querySelector('${DLG} .ws-fcard__search').value === 'ap'`), 'the search text was lost by the tick');
-    must(J((await items()).map((r) => r[0])) === J(['APAC']) && (await allOf()) === false, 'after the tick: ' + J(await items()));
-    await ev(`document.querySelector('${DLG} .ws-fcard__all input').click()`); await settle();
-    const st = await sheetNow();
-    must(J(st.f.map((x) => [x.op, x.values])) === J([['in', []]]), '(All) did not clear the selection: ' + J(st.f));
-    await untick(0); await settle(); // APAC again
+    must((await items()).every((r) => r[1] === false), 'nothing selected: ' + J(await items()));
+    must(await ev(`!document.querySelector('${DLG} .ws-fcard__all') && !document.querySelector('${DLG} .ws-fcard__search')`), 'the (All) row or the search box is back');
+    must((await ev(`[...document.querySelectorAll('${DLG} .fmodal__row button, ${DLG} .fmodal__row label')].map((x) => x.textContent.trim()).join()`)) === 'All,None,Exclude', 'All, None and Exclude');
+    await untick(0); // select APAC
+    await click('All');
+    must((await items()).filter((r) => !r[2]).every((r) => r[1] === true), 'All did not tick every value: ' + J(await items()));
+    await click('None');
+    must((await items()).every((r) => r[1] === false), 'None did not clear the ticks: ' + J(await items()));
+    await untick(0); await applyDlg(); // APAC
+    must(J(await vals()) === J([['in', ['APAC']]]), J(await vals()));
+    await click('None'); await applyDlg();
+    must(J(await vals()) === J([['in', []]]), 'None + Apply did not clear the selection: ' + J(await vals()));
+    await untick(0); await okDlg(); // APAC again
     await cardMenu(0, 'Exclude values');
     let held = await sheetNow();
     must(J(held.f.map((x) => [x.op, x.values])) === J([['notin', ['APAC']]]), 'Exclude values keeps the selection: ' + J(held.f));
-    must((await opSel()) === 'notin', 'the mode choice reads Exclude (is none of): ' + await opSel());
+    must((await opSel()) === 'notin', 'the Exclude box is not ticked: ' + await opSel());
     await cardMenu(0, 'Include values');
     held = await sheetNow();
     must(J(held.f.map((x) => [x.op, x.values])) === J([['in', ['APAC']]]), 'Include values: ' + J(held.f));
+    await closeDlg();
+    await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard .ws-fcard__menu')[0].click()`); await waitFor(`!!document.querySelector('.ctx-menu')`, 'the card menu');
+    must((await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].map((x) => x.textContent.trim()).join()`)) === 'Include values,Exclude values', 'the card menu has operator radios beyond Include / Exclude values: ' + await ev(`[...document.querySelectorAll('.ctx-menu [role^=menuitem]')].map((x) => x.textContent.trim()).join()`));
+    await b.key('Escape', { vk: 27 }); await waitFor(`!document.querySelector('.ctx-menu')`, 'the menu closed');
     await cardMenu(0, 'Remove filter');
     held = await sheetNow();
     must(held.f.length === 0, 'Remove filter left: ' + J(held.f));
   });
 
-  await check('the card\'s Keep only makes an ordinary `in` filter ticking the kept value; the card and the selection go; a tick edits it', async () => {
+  await check('the card\'s Keep only makes an ordinary `in` filter ticking the kept value; the card and the selection go; a tick + Apply edits it', async () => {
+    await closeDlg();
     await setSheet(`s.filters = []; ${mark()}`);
     await applyOnCard('keep');
     must(J((await items()).map((r) => r[1])) === J([false, true, false, false, false]), J(await items()));
@@ -203,21 +223,23 @@ try {
     let st = await sheetNow();
     must(J(st.f.map((x) => [x.column, x.op, x.values])) === J([['region', 'in', ['EU']]]) && st.sel === null, J(st));
     must(await ev(`!document.querySelector('#ws-selbar:not([hidden])') && !document.querySelector('#ws-toolfly .ws-pill--mark')`), 'the card or a Selected mark pill is still there');
-    await untick(2); await settle();
+    await untick(2); await applyDlg();
     st = await sheetNow();
     must(J(st.f.map((x) => [x.column, x.op, x.values])) === J([['region', 'in', ['EU', 'US']]]), J(st));
   });
 
-  await check('the card\'s Exclude makes a `notin` filter with the excluded value ticked and struck through; ticking another excludes it too', async () => {
+  await check('the card\'s Exclude makes a `notin` filter with the excluded value ticked and struck through; ticking another and Apply excludes it too', async () => {
+    await closeDlg();
     await setSheet(`s.filters = []; ${mark()}`);
     await applyOnCard('exclude');
     must(J((await items()).map((r) => r[1])) === J([false, true, false, false, false]), J(await items())); // the excluded member is the ticked one (struck through)
-    must((await opSel()) === 'notin', 'the mode choice reads Exclude (is none of): ' + await opSel());
-    await untick(0); await settle();
-    must(J(last().filters.map((x) => [x.column, x.op, x.values])) === J([['region', 'notin', ['EU', 'APAC']]]), J(last().filters));
+    must((await opSel()) === 'notin', 'the Exclude box is not ticked: ' + await opSel());
+    await untick(0); await applyDlg();
+    must(J((await sheetNow()).f.map((x) => [x.column, x.op, x.values])) === J([['region', 'notin', ['EU', 'APAC']]]), J(await sheetNow()));
   });
 
   await check('Exclude on a mark of several values saves ONE `notmark` filter (NOT (a AND b)) and the card says Excluded mark; Keep only on it saves a list per key', async () => {
+    await closeDlg(); // the modal of the previous check is a draft that follows nothing: close it
     const two = `s.selection = { db: 'shop', table: 'orders', column: 'region', value: 'EU', label: 'x', marks: [{ db: 'shop', table: 'orders', column: 'region', name: 'orders.region', value: 'EU', text: 'EU', kind: 'text' }, { db: 'shop', table: 'orders', column: 'sku', name: 'orders.sku', value: 'sku-01', text: 'sku-01', kind: 'text' }], at: null`;
     await setSheet(`s.filters = []; ${two} }`);
     await waitFor(`!!document.querySelector('#ws-selbar [data-fk="exclude"]')`, 'the card');
@@ -248,9 +270,8 @@ try {
     must(J(st.f.map((x) => [x.column, x.op, x.values])) === J([['region', 'in', ['EU']], ['sku', 'in', ['sku-01']]]) && st.sel === null, J(st));
   });
 
-  await check('a card is one clickable row of its name: no fold, no list in the flyout; it opens the dialog, which scrolls inside and hands focus back to the card on Done', async () => {
-    await closeDlg();
-    await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]; s.selection = null`);
+  await check('a card is one clickable row of its name: no fold, no list in the flyout; it opens the modal, which scrolls inside and hands focus back to the card on Cancel / OK', async () => {
+    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]; s.selection = null`);
     await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'the card');
     const n = queries.length;
     must(await ev(`!document.querySelector('#ws-toolfly .ws-fcard__fold, #ws-toolfly .ws-fcard__item, #ws-toolfly .ws-fcard__members, #ws-toolfly .ws-fcard__search')`), 'the flyout still holds the list or a fold');
@@ -260,90 +281,78 @@ try {
     must(await ev(`getComputedStyle(document.querySelector('${DLG} .ws-fcard__list')).overflowY === 'auto'`), 'the list does not scroll inside');
     must(await ev(`document.querySelector('${DLG}').getAttribute('aria-labelledby') === 'fdialog-title' && /orders\.region/.test(document.getElementById('fdialog-title').textContent)`), 'the dialog is not named by its field');
     await closeDlg();
-    must(await ev(`document.activeElement === document.querySelector('#ws-toolfly .ws-fcard__main')`), 'focus did not return to the card');
+    must(await ev(`document.activeElement === document.querySelector('#ws-toolfly .ws-fcard__main')`), 'focus did not return to the card (Cancel)');
+    await openFilters(); await okDlg();
+    must(await ev(`document.activeElement === document.querySelector('#ws-toolfly .ws-fcard__main')`), 'focus did not return to the card (OK)');
   });
 
-  await check('a second tick in the open dialog starts from the first (nothing is rebuilt under it), on the right filter', async () => {
-    await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] }), f('sku', 'text', { op: 'in', values: ['sku-01'] })]; s.selection = null`);
+  await check('a second tick in the open modal starts from the first (nothing is rebuilt under it), on the right filter; nothing reaches the sheet until Apply', async () => {
+    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] }), f('sku', 'text', { op: 'in', values: ['sku-01'] })]; s.selection = null`);
     await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__main').length === 2`, 'both cards');
-    await closeDlg(); await openFilters(1);
+    await openFilters(1);
     await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length > 5`, 'the sku values');
-    await ev(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input')[3].click()`); await settle();
-    await ev(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input')[5].click()`); await settle();
+    await ev(`document.querySelectorAll('${DLG} .ws-fcard__item input')[3].click()`); await settle();
+    await ev(`document.querySelectorAll('${DLG} .ws-fcard__item input')[5].click()`); await settle();
+    must(await ev(`document.querySelectorAll('${DLG} .ws-fcard__item input:checked').length === 3`), 'the boxes do not show the three ticks');
+    must(J((await sheetNow()).f.map((x) => x.values)) === J([['EU'], ['sku-01']]), 'a tick reached the sheet before Apply: ' + J((await sheetNow()).f.map((x) => x.values)));
+    await applyDlg();
     const st = await sheetNow();
     must(J(st.f.map((x) => x.values)) === J([['EU'], ['sku-01', 'sku-03', 'sku-05']]), 'both ticks must stay, only on sku: ' + J(st.f.map((x) => x.values)));
-    must(await ev(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input:checked').length === 3`), 'the boxes do not show the three ticks');
+    must(await ev(`document.querySelectorAll('${DLG} .ws-fcard__item input:checked').length === 3`), 'the boxes lost the ticks after Apply');
     must(await ev(`!document.querySelector('.ws-filtercards, .ws-fcards:not(#ws-toolfly *)')`), 'a strip of filter cards is on the page outside the flyout (D189)');
     await closeDlg();
     await setSheet(`s.filters = []`);
   });
 
-  await check('Esc closes the dialog, leaves the flyout open and puts focus on the card (from a checkbox; from the search box with text in it, the first Esc clears the text)', async () => {
-    await closeDlg();
-    await setSheet(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]; s.selection = null`);
+  await check('Esc discards the draft, closes the modal, leaves the flyout open and puts focus on the card (from a checkbox, and from a text box with text in it)', async () => {
+    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]; s.selection = null`);
     await openFilters();
     await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length > 3`, 'the values');
-    await ev(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input')[1].focus()`);
+    await untick(2); // a draft tick, thrown away by Esc
+    await ev(`document.querySelectorAll('${DLG} .ws-fcard__item input')[1].focus()`);
     await b.key('Escape', { vk: 27 });
     await waitFor(`!document.querySelector('${DLG}')`, 'Esc from a checkbox closes the dialog');
     must(await ev(`!document.getElementById('ws-toolfly').hidden`), 'Esc closed the flyout behind the dialog too');
     must(await ev(`document.activeElement === document.querySelector('#ws-toolfly .ws-fcard__main')`), 'focus did not return to the card');
+    must(J(await vals()) === J([['in', ['EU']]]), 'Esc kept the draft tick: ' + J(await vals()));
     await openFilters();
-    await waitFor(`!!document.querySelector('${DLG} .ws-fcard__search')`, 'the search box');
-    await ev(`(() => { const s = document.querySelector('${DLG} .ws-fcard__search'); s.focus(); s.value = 'ap'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await ev(`[...document.querySelectorAll('${DLG} .ws-ftab')].find((x) => x.textContent === 'Wildcard').click()`); await b.sleep(150);
+    await ev(`(() => { const s = document.querySelector('${DLG} input.fmodal__input'); s.focus(); s.value = 'ap'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     await b.key('Escape', { vk: 27 });
-    await b.sleep(200);
-    const stillOpen = await ev(`!!document.querySelector('${DLG}')`);
-    console.log(`  (Esc in the search box with text: dialog ${stillOpen ? 'stays open, text ' + JSON.stringify(await ev(`document.querySelector('${DLG} .ws-fcard__search').value`)) : 'closed'})`);
-    if (stillOpen) { await b.key('Escape', { vk: 27 }); await waitFor(`!document.querySelector('${DLG}')`, 'a second Esc closes the dialog'); }
+    await waitFor(`!document.querySelector('${DLG}')`, 'Esc from a text box with text closes the dialog');
     must(await ev(`!document.getElementById('ws-toolfly').hidden`), 'Esc closed the flyout behind the dialog too');
+    must(J((await sheetNow()).f.map((x) => [x.op, x.values])) === J([['in', ['EU']]]), 'Esc kept the typed wildcard: ' + J((await sheetNow()).f));
     await setSheet(`s.filters = []`);
   });
 
-  await check('the {} button with no parameter defined says so inside the dialog (a page toast would sit under the modal backdrop)', async () => {
-    await closeDlg();
-    await setSheet(`s.filters = [f('amount', 'numeric', { op: '>', value: '5' })]; s.selection = null`);
-    await openFilters();
-    await waitFor(`!!document.querySelector('${DLG} .ws-pill__param')`, 'the {} button in the dialog');
-    await ev(`document.querySelector('${DLG} .ws-pill__param').click()`);
-    await waitFor(`!!document.querySelector('${DLG} .fdialog__note')`, 'the note in the dialog');
-    const ok = await ev(`(() => { const t = document.querySelector('${DLG} .fdialog__note'), r = t.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && t.contains(e) && /parameter/i.test(t.textContent); })()`);
-    must(ok, 'the message is not readable in the dialog');
-    { const { designProbe, formatProbe } = await import('./design-probe.mjs');
-      const r = await designProbe(ev, DLG, { sleep: b.sleep, settle: 1000 });
-      console.log('filter dialog probe (no-parameter note): ' + (r.findings.length ? '\n' + formatProbe(r) : 'no findings'));
-      await b.screenshot(join(SHOTS, 'filters-dialog-note.png')); }
-    await closeDlg();
-    await setSheet(`s.filters = []`);
-  });
-
-  await check('design probe: the flyout cards and each filter dialog (Include list, Exclude list, contains box, excluded mark, invalid range) (D187-D195), in light, dark and One Dark', async () => {
+  await check('design probe: the flyout cards and the modal (text list, Exclude, wildcard, excluded mark, number with an invalid range) (D187-D200), in light, dark and One Dark', async () => {
     const m = (c, v) => `{ db: 'shop', table: 'orders', column: '${c}', name: 'orders.${c}', value: '${v}', text: '${v}', kind: 'text' }`;
-    await setSheet(`s.selection = null; s.filters = [f('region', 'text', { op: 'in', values: ['EU'] }), f('sku', 'text', { op: 'notin', values: ['sku-01'] }), f('region', 'text', { op: 'contains', value: 'E' }), { db: 'shop', table: 'orders', column: 'region', category: 'text', op: 'notmark', marks: [${m('region', 'EU')}, ${m('sku', 'sku-02')}] }, { db: 'shop', table: 'orders', column: 'amount', category: 'numeric', op: 'between', values: ['1', ''] }]`); // the last is an invalid card (a half range: the dashed .is-invalid state)
-    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 5 && !!document.querySelector('#ws-toolfly .ws-fcard.is-invalid')`, 'five cards, one invalid');
-    await closeDlg();
+    await fresh(`s.selection = null; s.filters = [f('region', 'text', { op: 'in', values: ['EU'] }), f('sku', 'text', { op: 'notin', values: ['sku-01'] }), f('region', 'text', { op: 'contains', value: 'E' }), { db: 'shop', table: 'orders', column: 'region', category: 'text', op: 'notmark', marks: [${m('region', 'EU')}, ${m('sku', 'sku-02')}] }, { db: 'shop', table: 'orders', column: 'amount', category: 'numeric', op: 'between', values: ['1', ''] }]`); // the last is an invalid card (a half range: the dashed .is-invalid state); region's list and wildcard share ONE card
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 4 && !!document.querySelector('#ws-toolfly .ws-fcard.is-invalid')`, 'four cards (region has one for its list and wildcard), one invalid');
     await b.sleep(300);
     const { designProbe, formatProbe } = await import('./design-probe.mjs');
     const setScheme = (s) => ev(`(() => { const d = document.documentElement.dataset; if (${J(s)} === 'light') { delete d.scheme; delete d.look; } else { d.scheme = 'dark'; if (${J(s)} === 'onedark') d.look = 'onedark'; else delete d.look; } return true; })()`);
     for (const width of [1400, 760]) { // the widest and a narrow window (the flyout is min(320px, pane − 16px) wide)
       await b.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
       await b.sleep(500);
-      const r = await designProbe(ev, '#ws-toolfly .ws-toolpanel', { sleep: b.sleep, settle: 1000 }); // a long settle: five cards of tokens finish their transition before the colours are read
+      const r = await designProbe(ev, '#ws-toolfly .ws-toolpanel', { sleep: b.sleep, settle: 1000 }); // a long settle: four cards of tokens finish their transition before the colours are read
       console.log(`filters flyout probe @${width}: ` + (r.findings.length ? '\n' + formatProbe(r) : 'no findings'));
       for (const s of ['light', 'dark', 'onedark']) { await setScheme(s); await b.sleep(500); await b.screenshot(join(SHOTS, `filters-flyout-${width}-${s}.png`)); }
       await setScheme('light');
     }
     await b.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-    // the filter's dialog: a list (Include), an Exclude list, a contains box, the excluded mark's words, and the invalid range, each probed in the three schemes, at 1400 and 760
+    // the filter's modal: a list (Include), an Exclude list, the wildcard tab, the excluded mark's words, and the invalid number range, each probed in the three schemes, at 1400 and 760
     for (const dw of [1400, 760]) {
     await b.send('Emulation.setDeviceMetricsOverride', { width: dw, height: 900, deviceScaleFactor: 1, mobile: false });
-    for (const [n, what] of [[0, 'Include list'], [1, 'Exclude list'], [2, 'contains box'], [3, 'excluded mark'], [4, 'invalid range']]) {
+    for (const [n, what, tab] of [[0, 'Include list'], [1, 'Exclude list'], [0, 'wildcard', 'Wildcard'], [2, 'excluded mark'], [3, 'invalid range']]) {
       await closeDlg(); await openFilters(n); await b.sleep(400);
-      if (n < 2) await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length > 5`, 'the values');
-      if (n === 4) must(await ev(`!!document.querySelector('${DLG} .field-error') && /./.test(document.querySelector('${DLG} .field-error').textContent)`), 'the invalid range shows its reason in the dialog');
+      if (n < 2 && !tab) await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length >= 5`, 'the values');
+      if (tab) { await ev(`[...document.querySelectorAll('${DLG} .ws-ftab')].find((x) => x.textContent === ${J(tab)}).click()`); await b.sleep(300); }
+      if (n === 1) must(await ev(`document.querySelector('${DLG} .fmodal__row input[type=checkbox]').checked && !!document.querySelector('${DLG} .ws-fcard__struck')`), 'the Exclude list has its Exclude box ticked and a struck-through member');
+      if (n === 3) must(await ev(`!!document.querySelector('${DLG} .fmodal__errors .ws-fcard__warn') && /./.test(document.querySelector('${DLG} .fmodal__errors').textContent)`), 'the invalid range shows its reason in the modal');
       const r = await designProbe(ev, DLG, { sleep: b.sleep, settle: 1000 });
       console.log(`filter dialog probe @${dw} (${what}): ` + (r.findings.length ? '\n' + formatProbe(r) : 'no findings'));
-      if (n === 1 || n === 4) for (const sc of ['light', 'dark', 'onedark']) { await setScheme(sc); await b.sleep(400); await b.screenshot(join(SHOTS, `filters-dialog-${dw}-${n}-${sc}.png`)); }
+      if (what === 'Exclude list' || n === 3) for (const sc of ['light', 'dark', 'onedark']) { await setScheme(sc); await b.sleep(400); await b.screenshot(join(SHOTS, `filters-dialog-${dw}-${n}-${sc}.png`)); }
       await setScheme('light');
     }
     }

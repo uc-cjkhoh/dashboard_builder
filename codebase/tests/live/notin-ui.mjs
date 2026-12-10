@@ -1,4 +1,4 @@
-// Browser checks for the Exclude (not in) filter: the real dev app (APP_URL, default http://localhost:5180) in headless
+// Browser checks for the Exclude (not in) filter, made in the filter modal (D200): the real dev app (APP_URL, default http://localhost:5180) in headless
 // Chromium, driven over the DevTools protocol (tests/live/cdp.mjs), with every /api/* call answered by a mock —
 // nothing reaches a ClickHouse. Run:  node tests/live/notin-ui.mjs   (start the app first:
 //   cd src/DashboardBuilder && dotnet run --no-launch-profile --urls http://localhost:5180 ; stop it with fuser -k 5180/tcp)
@@ -130,53 +130,54 @@ try {
   await waitFor(`!!__t.chip('region')`, 'field pane filled');
 
   const filterTool = `document.querySelector('.ws-tool[aria-label^="Filters"]')`;
-  const opSelect = `document.querySelector('select[aria-label^="Filter operator for"]')`;
   const shot = async (name) => { try { writeFileSync(join(SHOTS, name), Buffer.from((await b.send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } catch { /* optional */ } };
 
-  // The Filters flyout is one clickable card per filter (D195): its ⋯ menu holds the operators; its dialog holds the members as checkboxes.
-  const CARD = '#ws-toolfly .ws-fcard__main', DLG = 'dialog.fdialog[open]', ITEMS = `${DLG} .ws-fcard__item:not(.ws-fcard__all)`;
-  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn--primary').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
-  const openCard = async () => { await closeDlg(); await ev(`document.querySelector('${CARD}').click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter dialog'); };
-  const openMenu = async () => { await closeDlg(); await ev(`document.querySelector('#ws-toolfly .ws-fcard__menu').click()`); await waitFor(`document.querySelector('.ctx-menu') !== null`, 'card menu'); };
-  const checkedRadios = () => ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio][aria-checked=true]')].map((o) => o.textContent.trim())`);
+  // D200: a drop (or a flyout card) opens the filter modal, a DRAFT: nothing reaches the sheet until OK / Apply. The General tab's Exclude box (`.fmodal__row input[type=checkbox]`) makes the list a "not in".
+  const CARD = '#ws-toolfly .ws-fcard__main', DLG = 'dialog.fdialog[open]', ITEMS = `${DLG} .ws-fcard__item`;
+  const btn = (t) => `[...document.querySelectorAll('${DLG} button')].find((x) => x.textContent === ${J(t)})`;
+  const closed = () => waitFor(`!document.querySelector('${DLG}')`, 'the modal closed');
+  const click = (t) => ev(`${btn(t)}.click()`);
+  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await click('Cancel'); await closed(); } };
+  const dropField = async (name) => { await closeDlg(); await ev(`(() => { __t.drag(__t.chip(${J(name)}), ${filterTool}); return true; })()`); await waitFor(`!!document.querySelector('${DLG}')`, 'the modal a drop opens'); };
+  const openCard = async () => { await closeDlg(); if (!(await ev(`!!document.querySelector('${CARD}')`))) await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`); await waitFor(`!!document.querySelector('${CARD}')`, 'filter card'); await ev(`document.querySelector('${CARD}').click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter modal'); };
+  const exclude = `${DLG} .fmodal__row input[type=checkbox]`;
+  const sheetFilters = () => ev(`import('/features/Core/store.js').then((m) => JSON.stringify(m.activeWorksheet().sheet.filters.map((f) => [f.op, f.values])))`).then(JSON.parse); // the sheet, not the last request: an identical query is served from the cache
 
-  await check('not in: pick two members, the query carries op notin with both values', async () => {
+  await check('not in: pick two members and Exclude, OK makes the card, the query carries op notin with both values', async () => {
     await dragChip('region', `__t.zone('rows')`);
     await dragChip('amount', `__t.zone('columns')`);
-    await ev(`(() => { __t.drag(__t.chip('region'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('${CARD}')`, 'filter card');
-    await openMenu();
-    const ops = await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].map((o) => o.textContent.trim())`);
-    must(ops.includes('not in') && ops.includes('in'), `operators: ${J(ops)}`);
-    await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].find((o) => o.textContent.trim() === 'not in').click()`);
-    await openCard();
-    await waitFor(`document.querySelectorAll('${ITEMS}').length === 3 && document.querySelector('${ITEMS}').textContent.trim() === 'APAC'`, 'members listed (in the dialog)');
+    await settle();
+    await dropField('region');
+    await waitFor(`document.querySelectorAll('${ITEMS}').length === 3 && document.querySelector('${ITEMS}').textContent.trim() === 'APAC'`, 'members listed (in the modal)');
+    must(!(await ev(`!!document.querySelector('${CARD}')`)) && J(await sheetFilters()) === '[]', 'a drop makes no filter and no card until it is applied');
+    must(!(await ev(`document.querySelector('${exclude}').checked`)), 'Exclude starts off');
     queries.length = 0;
-    await ev(`(() => { const r = document.querySelectorAll('${ITEMS} input'); r[0].click(); r[2].click(); return true; })()`);
+    await ev(`(() => { const r = document.querySelectorAll('${ITEMS} input'); r[0].click(); r[2].click(); document.querySelector('${exclude}').click(); return true; })()`);
+    must(J(await sheetFilters()) === '[]', 'ticking changes only the draft');
+    await click('OK'); await closed();
     await settle(400);
+    must(await ev(`!!document.querySelector('${CARD}')`), 'OK makes the filter card');
     const f = (lastQuery()?.filters ?? [])[0];
     must(f && f.op === 'notin' && J(f.values) === J(['APAC', 'US']), `filter sent: ${J(f)}`);
     await shot('notin-light.png');
   });
 
-  await check('not in: survives a re-render with the same selection and label', async () => {
-    must(await ev(`[...document.querySelectorAll('${ITEMS}')].map((r) => r.querySelector('input').checked).join() === 'true,false,true'`), 'the dialog lost the ticks');
-    await openMenu();
-    must((await checkedRadios()).includes('not in'), `operator label: ${J(await checkedRadios())}`);
-    await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await check('not in: survives a re-open with the same selection and Exclude', async () => {
     await openCard();
     await waitFor(`document.querySelectorAll('${ITEMS}').length === 3`, 'members listed again');
-    must(await ev(`[...document.querySelectorAll('${ITEMS}')].map((r) => r.querySelector('input').checked).join() === 'true,false,true'`), 'a re-opened dialog lost the ticks');
+    must(await ev(`[...document.querySelectorAll('${ITEMS}')].map((r) => r.querySelector('input').checked).join() === 'true,false,true'`), 'a re-opened modal lost the ticks');
+    must(await ev(`document.querySelector('${exclude}').checked`), 'a re-opened modal lost Exclude');
+    must(await ev(`[...document.querySelectorAll('${DLG} .fdialog__sumrow')].some((r) => r.children[1].textContent === 'All except 2 values')`), 'the Summary says "All except 2 values"');
   });
 
   await check('not in: an empty selection sends no filter (no-op, not an error)', async () => {
     queries.length = 0;
     await ev(`(() => { const r = document.querySelectorAll('${ITEMS} input'); r[0].click(); r[2].click(); return true; })()`);
+    await click('OK'); await closed();
     await settle(400);
-    const held = await ev(`import('/features/Core/store.js').then((m) => JSON.stringify(m.activeWorksheet().sheet.filters.map((f) => [f.op, f.values])))`).then(JSON.parse); // the sheet, not the last request: the plain query is already cached, so emptying the list sends none
-    must(J(held) === J([['notin', []]]), `sheet filters: ${J(held)}`);
-    must(queries.every((q) => (q.filters ?? []).every((f) => !(f.op === 'notin' && (f.values ?? []).length === 0))), `an empty not in was sent: ${J(queries.map((q) => q.filters))}`);
-    await closeDlg();
+    const held = await sheetFilters(); // emptying a list leaves one empty filter so the card stays; it filters nothing
+    must(held.length === 1 && held[0][1].length === 0, `sheet filters: ${J(held)}`);
+    must(queries.every((q) => (q.filters ?? []).every((f) => (f.values ?? []).length > 0 || !['in', 'notin'].includes(f.op))), `an empty list was sent: ${J(queries.map((q) => q.filters))}`);
   });
 
   await check('dark theme renders the not in control', async () => {

@@ -194,39 +194,42 @@ try {
 
   await check('filter lists show the label with the raw value beside it; ticking one stores the RAW value', async () => {
     await setSheet(`s.filters = [{ db: 'shop', table: 'orders', column: 'region', category: 'text', op: 'in', values: [] }]`);
-    await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`); // the cards live in the Filters flyout (D189); a card opens its dialog, which holds the list (D195)
+    await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`); // the cards live in the Filters flyout (D189); a card opens the filter modal, which holds the list (D200)
     await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'filter card');
     await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').click()`);
-    await waitFor(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all)').length === 5`, 'filter checklist');
-    const rows = await ev(`[...document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all)')].map((r) => [r.textContent, r.title, r.querySelector('input').checked])`);
+    await waitFor(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item').length === 5`, 'filter checklist');
+    const rows = await ev(`[...document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item')].map((r) => [r.textContent, r.title, r.querySelector('input').checked])`);
     must(rows[0][0].startsWith('Asia Pacific') && rows[0][0].includes('APAC') && rows[0][1] === 'APAC', `row 0: ${J(rows[0])}`);
     must(rows[1][0] === 'EU' && rows[1][1] === '', `an unlabelled member is unchanged: ${J(rows[1])}`);
-    await ev(`document.querySelector('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all) input').click()`);
+    await ev(`document.querySelector('dialog.fdialog[open] .ws-fcard__item input').click()`); // a draft (D200): nothing reaches the sheet until OK
+    await ev(`[...document.querySelectorAll('dialog.fdialog[open] .dialog__foot button')].find((x) => x.textContent === 'OK').click()`);
+    await waitFor(`!document.querySelector('dialog.fdialog[open]')`, 'the modal closed');
     await settle();
     const held = await ev(`import('/features/Core/store.js').then((m) => JSON.stringify(m.activeWorksheet().sheet.filters))`).then(JSON.parse); // the sheet, not the last request: the identical query from the Keep only check is served from the cache
     must(held.some((f) => f.column === 'region' && J(f.values) === J(['APAC'])), `filter: ${J(held)}`);
     await b.screenshot(join(SHOTS, 'filter-labels-light.png'));
-    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn--primary')?.click()`);
     await ev(`document.querySelector('#ws-toolfly .iconbtn[aria-label="Close editor"]')?.click()`);
     await setSheet(base); await settle();
   });
 
-  await check('filter cards design probe: a not in card and a contains card, light / dark / One Dark (D185)', async () => {
+  await check('filter card and modal design probe: one card for a field with a not in list and a contains part, the modal on General and on Wildcard, light / dark / One Dark (D185, D200)', async () => {
     await setSheet(`s.filters = [{ db: 'shop', table: 'orders', column: 'region', category: 'text', op: 'notin', values: ['APAC'] }, { db: 'shop', table: 'orders', column: 'region', category: 'text', op: 'contains', value: 'E' }]`);
     await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`);
-    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__main').length === 2`, 'two cards');
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__main').length === 1`, 'one card for the field (D200)');
     const { designProbe, formatProbe } = await import('./design-probe.mjs');
     const r = await designProbe(ev, '#ws-toolfly .ws-fcards', { sleep: b.sleep });
     console.log('filter cards probe: ' + (r.findings.length ? '\n' + formatProbe(r) : 'no findings'));
     await b.screenshot(join(SHOTS, 'filter-cards-probe.png'));
-    for (const [n, what] of [[0, 'not in list'], [1, 'contains box']]) { // each card's dialog, in the three schemes
-      await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__main')[${n}].click()`);
-      await waitFor(`!!document.querySelector('dialog.fdialog[open]')`, 'dialog');
-      if (n === 0) await waitFor(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item:not(.ws-fcard__all)').length === 5`, 'the values');
+    await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').click()`);
+    await waitFor(`!!document.querySelector('dialog.fdialog[open]')`, 'dialog');
+    await waitFor(`document.querySelectorAll('dialog.fdialog[open] .ws-fcard__item').length === 5`, 'the values');
+    for (const [tab, what] of [['General', 'not in list'], ['Wildcard', 'contains box']]) { // the modal's two tabs, in the three schemes
+      await ev(`[...document.querySelectorAll('dialog.fdialog[open] .ws-ftab')].find((x) => x.textContent === ${J(tab)}).click()`);
       const d = await designProbe(ev, 'dialog.fdialog[open]', { sleep: b.sleep });
       console.log(`filter dialog probe (${what}): ` + (d.findings.length ? '\n' + formatProbe(d) : 'no findings'));
-      await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn--primary').click()`);
     }
+    await ev(`[...document.querySelectorAll('dialog.fdialog[open] .dialog__foot button')].find((x) => x.textContent === 'Cancel').click()`);
+    await waitFor(`!document.querySelector('dialog.fdialog[open]')`, 'the modal closed');
     await ev(`document.querySelector('#ws-toolfly .iconbtn[aria-label="Close editor"]')?.click()`);
     await setSheet(base); await settle();
   });

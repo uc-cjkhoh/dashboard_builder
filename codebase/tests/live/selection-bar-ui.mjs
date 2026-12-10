@@ -210,9 +210,9 @@ try {
   const removeCard = async (i = 0) => { await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard .ws-fcard__menu')[${i}].click()`); await waitFor(`!!document.querySelector('.ctx-menu')`, 'the card menu'); await ev(`[...document.querySelectorAll('.ctx-menu .menu__item')].find((x) => x.textContent.trim() === 'Remove filter').click()`); await settle(500); };
   const flyCards = () => ev(`[...document.querySelectorAll('#ws-toolfly .ws-fcard')].map((c) => ({ name: c.querySelector('.ws-fcard__name')?.textContent }))`); // a card is its name alone (D195)
   const DLG = 'dialog.fdialog[open]';
-  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn--primary').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
+  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`(document.querySelector('${DLG} .dialog__foot .btn:not(.btn--primary):not(.btn--quiet)') ?? document.querySelector('${DLG} .dialog__foot .btn--primary')).click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
   const openCard = async (n) => { await closeDlg(); await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__main')[${n}].click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter dialog'); };
-  const dlgItems = () => ev(`(() => { const d = document.querySelector('${DLG}'); return { all: d.querySelector('.ws-fcard__all input')?.checked, items: [...d.querySelectorAll('.ws-fcard__item:not(.ws-fcard__all)')].map((i) => [i.textContent, i.querySelector('input').checked]) }; })()`);
+  const dlgItems = () => ev(`(() => { const d = document.querySelector('${DLG}'); return { items: [...d.querySelectorAll('.ws-fcard__item')].map((i) => [i.textContent, i.querySelector('input').checked]) }; })()`);
   await check('Keep only saves one `in` filter per key and the selection goes with its bar; the Filters flyout opens on them', async () => {
     await ev(`document.querySelector('#ws-selbar [data-fk="keep"]').click()`); await settle(500);
     must(filtersIn() === J([['region', 'in', ['EU']], ['channel', 'in', ['app']]]), filtersIn());
@@ -225,7 +225,7 @@ try {
     await ev(`document.querySelector('#ws-selbar [data-fk="clear"]').click()`); await settle(300);
     must(!(await card()) && filtersIn() === J([['region', 'in', ['EU']], ['channel', 'in', ['app']]]), 'clearing the highlight changed the filters');
   });
-  await check('each filter card is its name; its dialog lists "(All)" and every distinct value with a checkbox (ticked = selected)', async () => {
+  await check('each filter card is its name; its modal (D200) lists every distinct value with a checkbox (ticked = selected), no "(All)" row', async () => {
     await openTile('filters');
     await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__main').length === 2`, 'two cards');
     must(await ev(`!document.querySelector('#ws-toolfly .ws-fcard__item, #ws-toolfly .ws-fcard__fold, #ws-toolfly .ws-fcard__members')`), 'the flyout still lists values or folds');
@@ -234,7 +234,7 @@ try {
     await openCard(at);
     await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length >= 5`, 'the member list loaded');
     const region = await dlgItems();
-    must(region.items.length === 8 && region.all === false && J(region.items.filter((i) => i[1]).map((i) => i[0])) === J(['EU']), 'region list: ' + J(region));
+    must(region.items.length === 8 && !(await ev(`!!document.querySelector('${DLG} .ws-fcard__all')`)) && J(region.items.filter((i) => i[1]).map((i) => i[0])) === J(['EU']), 'region list: ' + J(region));
     await shot('selection-1-filters.png');
     { const { designProbe, formatProbe } = await import('./design-probe.mjs');
       const r = await designProbe(ev, DLG, { sleep: b.sleep });

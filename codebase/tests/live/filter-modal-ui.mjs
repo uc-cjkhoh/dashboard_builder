@@ -1,8 +1,8 @@
-// Browser checks for the Tableau-style filter dialog (D196, D197) and the filter controls on the chart (D198): the tabs per field type, Wildcard, Condition, Top, Special (null tests),
-// Date parts, Relative dates, the measure-filter card, and Show Filter with its list / dropdown / wildcard / range / slider modes. (Set-up copied from filter-members-ui.mjs.): the real dev app (APP_URL, default http://localhost:5203)
+// Browser checks for the filter modal (D200: a drop opens it, a draft with Reset / OK / Cancel / Apply, the four tabs of a text field applied together, the number / date tabs) and the filter
+// controls on the chart (D198): the measure-filter card, and Show Filter with its list / dropdown / wildcard / range / slider modes. (Set-up copied from filter-members-ui.mjs.): the real dev app (APP_URL, default http://localhost:5203)
 // in headless Chromium, driven over the DevTools protocol (tests/live/cdp.mjs), every /api/* call answered by a mock — the mock
 // "server" even evaluates the calculation tree it is sent, so a group field's categories come from the tree the client built.
-// Run:  node tests/live/filter-tabs-ui.mjs   (start the app first: cd src/DashboardBuilder && dotnet run --no-launch-profile --urls http://localhost:5203)
+// Run:  node tests/live/filter-modal-ui.mjs   (start the app first: cd src/DashboardBuilder && dotnet run --no-launch-profile --urls http://localhost:5203)
 // Env: APP_URL, SHOTS_DIR (screenshot folder), CDP_PORT, CHROME_BIN.
 import { launch } from './cdp.mjs';
 import { CALC_NAMES, PAGE_CHIP } from './model.mjs';
@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const APP = process.env.APP_URL ?? 'http://localhost:5203';
-const SHOTS = process.env.SHOTS_DIR ?? join(tmpdir(), 'filter-tabs-ui-shots');
+const SHOTS = process.env.SHOTS_DIR ?? join(tmpdir(), 'filter-modal-ui-shots');
 mkdirSync(SHOTS, { recursive: true });
 
 // ---- the mocked server ------------------------------------------------------------------------------------
@@ -119,7 +119,7 @@ try {
   // The Filters flyout is clickable cards (D195): a card opens its filter's dialog, which holds the checkboxes. `openFilters(n)` opens the flyout and card n's dialog (when it is not open already).
   const DLG = `dialog.fdialog[open]`;
   const dlgOpen = () => ev(`!!document.querySelector('${DLG}')`);
-  const closeDlg = async () => { if (await dlgOpen()) { await ev(`document.querySelector('${DLG} .dialog__foot .btn--primary').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'the dialog closed'); } };
+  const closeDlg = async () => { if (await dlgOpen()) { await ev(`(document.querySelector('${DLG} .dialog__foot .btn:not(.btn--primary):not(.btn--quiet)') ?? document.querySelector('${DLG} .dialog__foot .btn--primary')).click()`); await waitFor(`!document.querySelector('${DLG}')`, 'the dialog closed'); } };
   const openFilters = async (n = 0) => {
     if (!(await ev(`!!document.querySelector('#ws-toolfly .ws-fcard')`))) await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`);
     await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'flyout cards');
@@ -145,151 +145,138 @@ try {
   const filters = () => sheetNow().then((x) => x.f);
   const fresh = async (code) => { await closeDlg(); await setSheet(`${base} ${code}`); await settle(); };
 
-  await check('the dialog opens on the tab that fits the field: dimension, number and date tabs are Tableau\'s', async () => {
-    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: [] })]`);
-    await openFilters();
-    must(J(await tabsText()) === J(['General', 'Wildcard', 'Condition', 'Top', 'Range', 'Special']), J(await tabsText()));
-    must((await activeTab()) === 'General', 'General is the active tab');
-    must(await ev(`document.querySelector('${DLG} [role=tablist]') && document.querySelectorAll('${DLG} [role=tab]').length === 6 && !!document.querySelector('${DLG} [role=tabpanel]')`), 'tablist, tabs and a panel');
-    await fresh(`s.filters = [f('qty', 'numeric', { op: '=', value: '' })]`);
-    await openFilters();
-    must(J(await tabsText()) === J(['General', 'Range of Values', 'At Least', 'At Most', 'Special']), J(await tabsText()));
-    await fresh(`s.filters = [f('placed', 'temporal', { op: 'in', values: [] })]`);
-    await openFilters();
-    must(J(await tabsText()) === J(['Relative dates', 'Range of dates', 'Individual dates', 'Date parts', 'Condition', 'Top', 'Special']), J(await tabsText()));
-    must((await activeTab()) === 'Individual dates', await activeTab());
-    await shot('tabs-date-light.png');
-  });
+  // ---- the filter modal (D200) ----
+  await ev(`(() => { window.__t = { chip: ${PAGE_CHIP}, drag(chip, target) { const dt = new DataTransfer(); chip.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt })); target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); chip.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt })); } }; return true; })()`);
+  const filterTool = `document.querySelector('.ws-tool[aria-label^="Filters"]')`;
+  const dropField = async (name) => { await closeDlg(); await ev(`(() => { __t.drag(__t.chip(${J(name)}), ${filterTool}); return true; })()`); await waitFor(`!!document.querySelector('${DLG}')`, 'the modal a drop opens'); };
+  const btn = (t) => `[...document.querySelectorAll('${DLG} button')].find((x) => x.textContent === ${J(t)})`;
+  const click = (t) => ev(`${btn(t)}.click()`);
+  const closed = () => waitFor(`!document.querySelector('${DLG}')`, 'the modal closed');
+  const tick = (i) => ev(`document.querySelectorAll('${DLG} .ws-fcard__item input')[${i}].click()`);
+  const typed = (css, v) => ev(`(() => { const e = document.querySelector(${J(css)}); e.value = ${J(v)}; e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  const picked = (css, v) => ev(`(() => { const e = document.querySelector(${J(css)}); e.value = ${J(v)}; e.dispatchEvent(new Event('change', { bubbles: true })); return e.value === ${J(v)}; })()`);
+  const summary = () => ev(`[...document.querySelectorAll('${DLG} .fdialog__sumrow')].map((r) => [r.children[0].textContent, r.children[1].textContent])`);
 
-  await check('Wildcard: contains / starts with / ends with, the text reaches the query', async () => {
-    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]`);
-    await openFilters(); await clickTab('Wildcard');
-    must((await activeTab()) === 'Wildcard', await activeTab());
-    must((await filters())[0].op === 'contains', J(await filters()));
-    await setVal(`${DLG} input[aria-label^="Value for"]`, 'AP'); await settle(300);
-    must(J(last().filters.map((x) => [x.op, x.value])) === J([['contains', 'AP']]), J(last().filters));
-    await setSel(`${DLG} .ws-fcard__opsel`, 'startsWith'); await settle(300);
-    must(last().filters[0].op === 'startsWith' && last().filters[0].value === 'AP', J(last().filters));
-  });
-
-  await check('Special: Null values / Non-null values send a test with no value', async () => {
-    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]`);
-    await openFilters(); await clickTab('Special');
-    must(await ev(`document.querySelectorAll('${DLG} [role=radiogroup] input[type=radio]').length === 2`), 'two radios');
-    must(await ev(`document.querySelector('${DLG} input[value=isnull]').checked`), 'Null values is on after switching');
-    must(J(last().filters.map((x) => [x.op, x.value, x.values])) === J([['isnull', '', null]]), J(last().filters));
-    await ev(`document.querySelector('${DLG} input[value=notnull]').click()`); await settle(300);
-    must(last().filters[0].op === 'notnull' && last().filters[0].values === null, J(last().filters));
-    must((await filters())[0].value === undefined && (await filters())[0].values === undefined, 'the stored filter keeps no value');
-    await clickTab('General');
-    must((await filters())[0].op === 'in' && J((await filters())[0].values) === '[]', J(await filters())); // back to a list that restricts nothing
-  });
-
-  await check('Condition: members whose measure compares true — a measure, a comparison and a number reach the query', async () => {
-    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: [] })]`);
-    await openFilters(); await clickTab('Condition');
-    must((await filters())[0].op === 'condition' && (await filters())[0].cmp === '>' && (await filters())[0].topBy?.column === 'amount', J(await filters())); // the first shelf measure
-    must((await ev(`document.querySelector('${DLG} .ws-pill__topby').selectedOptions[0].textContent`)).includes('amount'), 'measure select');
-    await setVal(`${DLG} .ws-pill__topn`, '100'); await settle(300);
-    await setSel(`${DLG} .ws-pill__cmp`, '>='); await settle(300);
-    const q = last().filters[0];
-    must(q.op === 'condition' && q.cmp === '>=' && q.value === '100' && q.topBy.column === 'amount' && q.topBy.agg === 'sum', J(q));
-    await clickTab('Top');
-    must((await filters())[0].op === 'top' && (await filters())[0].cmp === undefined && (await filters())[0].topBy?.column === 'amount', J(await filters())); // rank → rank keeps the measure
-  });
-
-  await check('At Least / At Most / Range of Values on a number', async () => {
-    await fresh(`s.filters = [f('qty', 'numeric', { op: '=', value: '' })]`);
-    await openFilters(); await clickTab('At Least');
-    await setVal(`${DLG} input[aria-label^="Value for"]`, '3'); await settle(300);
-    must(J(last().filters.map((x) => [x.op, x.value])) === J([['>=', '3']]), J(last().filters));
-    await setSel(`${DLG} .ws-fcard__opsel`, '>'); await settle(300);
-    must(last().filters[0].op === '>' && last().filters[0].value === '3', J(last().filters));
-    await clickTab('Range of Values');
-    await ev(`(() => { const [a, c] = document.querySelectorAll('${DLG} .ws-pill__range input'); a.value = '2'; a.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`); await b.sleep(150);
-    await ev(`(() => { const [a, c] = document.querySelectorAll('${DLG} .ws-pill__range input'); c.value = '9'; c.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`); await settle(300);
-    must(J(last().filters.map((x) => [x.op, x.values])) === J([['between', ['2', '9']]]), J(last().filters));
-  });
-
-  await check('Date parts: months ticked as numbers with their names, Include / Exclude, the part reaches the query', async () => {
-    await fresh(`s.filters = [f('placed', 'temporal', { op: 'in', values: [] })]`);
-    await openFilters(); await clickTab('Date parts');
-    must((await filters())[0].part === 'monthOfYear', J(await filters()));
-    must(await ev(`[...document.querySelectorAll('${DLG} .ws-fcard__item')].map((r) => r.textContent.trim()).slice(0, 3).join() === 'January,February,March'`), 'months by name');
-    await ev(`(() => { const rows = [...document.querySelectorAll('${DLG} .ws-fcard__item input')]; rows[2].click(); return true; })()`); await settle(300);
-    await ev(`(() => { const rows = [...document.querySelectorAll('${DLG} .ws-fcard__item input')]; rows[3].click(); return true; })()`); await settle(300);
-    must(J(last().filters.map((x) => [x.op, x.part, x.values])) === J([['in', 'monthOfYear', ['3', '4']]]), J(last().filters));
-    await setSel(`${DLG} select[aria-label^="Include or exclude"]`, 'notin'); await settle(300);
-    must(last().filters[0].op === 'notin' && last().filters[0].part === 'monthOfYear', J(last().filters));
-    await setSel(`${DLG} select[aria-label^="Date part"]`, 'dayOfWeek'); await settle(300);
-    must(J((await filters())[0].values) === '[]' && (await filters())[0].part === 'dayOfWeek', J(await filters()));
-    await clickTab('Individual dates');
-    must((await filters())[0].part === undefined, J(await filters()));
-  });
-
-  await check('Relative dates: Last 3 months becomes a range of whole days; a preset still works', async () => {
-    await fresh(`s.filters = [f('placed', 'temporal', { op: 'in', values: [] })]`);
-    await openFilters(); await clickTab('Relative dates');
-    await setSel(`${DLG} .ws-frel__kind`, 'last'); await settle(200);
-    await setVal(`${DLG} .ws-frel__n`, '3'); await settle(200);
-    await setSel(`${DLG} .ws-frel__unit`, 'month'); await settle(300);
-    must((await filters())[0].value === 'last:3:month', J(await filters()));
-    const q = last().filters[0];
-    must(q.op === 'between' && /^\d{4}-\d{2}-01 00:00:00$/.test(q.values[0]) && /^\d{4}-\d{2}-\d{2} 23:59:59$/.test(q.values[1]), J(q));
-    await setSel(`${DLG} .ws-pill__rel`, 'last7'); await settle(300);
-    must((await filters())[0].value === 'last7', J(await filters()));
-    await setSel(`${DLG} .ws-frel__kind`, 'this'); await settle(200);
-    must((await filters())[0].value === 'this:1:month' && await ev(`document.querySelector('${DLG} .ws-frel__n').hidden`), J(await filters()));
-    await closeDlg();
-  });
-
-  await check('D199: Apply keeps, Cancel / Esc put the filter back, Reset empties it; a custom list, All / None and the Summary box', async () => {
-    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]`);
-    const btn = (t) => `[...document.querySelectorAll('${DLG} button')].find((x) => x.textContent === '${t}')`;
-    const tick = (i) => ev(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input')[${i}].click()`);
-    const closed = () => waitFor(`!document.querySelector('${DLG}')`, 'the dialog closed');
-    await openFilters();
+  await check('a drop opens the modal "Filter [field]" with the spec\'s layout, and makes NO filter until Apply / OK', async () => {
+    await fresh('');
+    await dropField('region');
+    must((await ev(`document.getElementById('fdialog-title').textContent.trim()`)) === 'Filter [orders.region]', await ev(`document.getElementById('fdialog-title').textContent`));
+    must(J(await tabsText()) === J(['General', 'Wildcard', 'Condition', 'Top']), J(await tabsText()));
+    must((await ev(`[...document.querySelectorAll('${DLG} [role=radiogroup] label')].map((l) => l.textContent.trim())`)).join() === 'Select from list,Custom value list,Use all', 'the three sources');
+    await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length >= 4`, 'the distinct values');
+    must(await ev(`!document.querySelector('${DLG} .ws-fcard__search') && !document.querySelector('${DLG} .ws-fcard__all')`), 'the list is the values only: no search box and no (All) row');
+    must((await ev(`[...document.querySelectorAll('${DLG} .dialog__foot button')].map((x) => x.textContent).join()`)) === 'Reset,OK,Cancel,Apply', 'footer');
+    must((await ev(`[...document.querySelectorAll('${DLG} .fmodal__row button, ${DLG} .fmodal__row label')].map((x) => x.textContent.trim()).join()`)) === 'All,None,Exclude', 'All, None and Exclude under the list');
+    must(J(await summary()) === J([['Field', 'orders.region'], ['Selection', 'All'], ['Wildcard', 'All'], ['Condition', 'None'], ['Limit', 'None']]), J(await summary()));
     must(await ev(`${btn('Apply')}.disabled`), 'Apply is off while nothing differs');
-    const sum = await ev(`document.querySelector('${DLG} .fdialog__summary').textContent.replace(/\\s+/g, ' ')`);
-    must(/Field.*region/.test(sum) && /Selection.*EU/.test(sum) && /Wildcard.*All/.test(sum) && /Condition.*None/.test(sum) && /Limit.*None/.test(sum), sum);
-    await tick(0); await settle(300); // APAC joins EU
-    must(J((await filters())[0].values) === J(['APAC', 'EU']) || (await filters())[0].values.length === 2, J(await filters()));
-    must(!(await ev(`${btn('Apply')}.disabled`)), 'Apply is on once the filter differs');
-    must(/2 values/.test(await ev(`document.querySelector('${DLG} .fdialog__summary').textContent`)), 'the summary follows a tick');
-    await ev(`${btn('Cancel')}.click()`); await closed(); await settle(300);
-    must(J((await filters())[0].values) === J(['EU']), `Cancel puts the list back: ${J(await filters())}`);
-    await openFilters(); await tick(0); await settle(300);
-    await ev(`${btn('Apply')}.click()`); await settle(300);
+    must(J(await filters()) === '[]', 'nothing is made by the drop');
+    await click('Cancel'); await closed(); await settle(200);
+    must(J(await filters()) === '[]', 'Cancel makes nothing');
+    await dropField('region'); await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length >= 4`, 'values'); await tick(1); // EU
+    must(!(await ev(`${btn('Apply')}.disabled`)), 'Apply is on once something is chosen');
+    must((await filters()).length === 0, 'the sheet is untouched while the modal is open');
+    await click('Apply'); await settle(300);
+    must(J((await filters()).map((x) => [x.op, x.values])) === J([['in', ['EU']]]), J(await filters()));
     must(await ev(`${btn('Apply')}.disabled`), 'Apply is off again after it');
-    await tick(1); await settle(300); // one more change, then Esc: back to the applied two
-    await b.key('Escape', { vk: 27 }); await closed(); await settle(300);
-    must((await filters())[0].values.length === 2, `Esc is Cancel, back to the last Apply: ${J(await filters())}`);
-    await openFilters();
-    await ev(`${btn('None')}.click()`); await settle(300);
-    must(J((await filters())[0].values) === '[]', 'None clears the ticks');
-    await ev(`${btn('All')}.click()`); await settle(300);
-    must((await filters())[0].values.length === 5 || (await filters())[0].values.length >= 4, `All ticks every value: ${J(await filters())}`);
-    await ev(`document.querySelector('${DLG} input[value=custom]').click()`); await settle(300);
-    await setVal(`${DLG} textarea`, 'EU\nUS\n\nEU'); await settle(300);
-    must(J((await filters())[0].values) === J(['EU', 'US']), `a custom list: ${J(await filters())}`);
-    await ev(`document.querySelector('${DLG} input[value=all]').click()`); await settle(300);
-    must(J((await filters())[0].values) === '[]', 'Use all clears the selection');
-    await ev(`document.querySelector('${DLG} input[value=list]').click()`); await settle(300);
-    await tick(1); await settle(300);
-    await ev(`${btn('Reset')}.click()`); await settle(300);
-    must((await filters())[0].op === 'in' && J((await filters())[0].values) === '[]', `Reset: ${J(await filters())}`);
-    await ev(`${btn('OK')}.click()`); await closed();
-    must(J((await filters())[0].values) === '[]', 'OK keeps the reset');
+    await click('OK'); await closed();
+    must((await filters()).length === 1, 'OK keeps it');
   });
 
-  await check('keyboard: the arrow keys move between tabs and the tablist keeps one tab stop', async () => {
-    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: [] })]`);
+  await check('the four tabs apply TOGETHER: a list, a wildcard, a condition and a top-N are four ordinary filters, the Summary names each', async () => {
+    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'], card: { mode: 'multi-list' } })]`);
     await openFilters();
-    must(await ev(`[...document.querySelectorAll('${DLG} .ws-ftab')].filter((x) => x.tabIndex === 0).length === 1`), 'one tab stop');
-    await ev(`document.querySelector('${DLG} .ws-ftab.is-active').focus()`);
-    await b.key('ArrowRight', { vk: 39 }); await b.sleep(200); await settle();
-    must((await activeTab()) === 'Wildcard', await activeTab());
-    must(await ev(`document.activeElement.classList.contains('ws-ftab') && document.activeElement.textContent === 'Wildcard'`), 'the focus follows');
+    await clickTab('Wildcard'); await picked(`${DLG} select`, 'startsWith'); await typed(`${DLG} input`, 'E');
+    await clickTab('Condition'); await typed(`${DLG} input`, '100');
+    await clickTab('Top'); await typed(`${DLG} input`, '3');
+    const rows = await summary();
+    must(rows[1][1] === 'EU' && /starts with "E"/.test(rows[2][1]) && /sum amount.*100/.test(rows[3][1]) && /Top 3 by/.test(rows[4][1]), J(rows));
+    must((await filters()).length === 1, 'nothing applied yet');
+    await click('Apply'); await settle(400);
+    const fs = await filters();
+    must(J(fs.map((x) => x.op)) === J(['in', 'startsWith', 'condition', 'top']), J(fs));
+    must(fs[0].card?.mode === 'multi-list', 'the list part is the same object: its Show-filter control stays');
+    must(fs[2].topBy?.column === 'amount' && fs[3].topBy?.column === 'amount' && fs[3].value === '3', J(fs));
+    must(await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__main').length === 1`), 'one card for the field');
+    must(last().filters.length === 4, `all four reach the query: ${J(last().filters)}`);
+    await clickTab('Top'); await typed(`${DLG} input`, ''); await click('OK'); await closed(); await settle(300);
+    must(J((await filters()).map((x) => x.op)) === J(['in', 'startsWith', 'condition']), `an empty part is taken out: ${J(await filters())}`);
+  });
+
+  await check('Cancel, ✕ and Esc leave the sheet as it was; Reset empties the draft only; a bad value names itself and blocks OK', async () => {
+    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] })]`);
+    await openFilters(); await tick(0); await click('Cancel'); await closed();
+    must(J((await filters())[0].values) === J(['EU']), J(await filters()));
+    await openFilters(); await tick(0); await b.key('Escape', { vk: 27 }); await closed();
+    must(J((await filters())[0].values) === J(['EU']), `Esc: ${J(await filters())}`);
+    await openFilters(); await click('Reset'); await settle(200);
+    must(J((await summary())[1]) === J(['Selection', 'All']), 'Reset empties the draft');
+    must(J((await filters())[0].values) === J(['EU']), 'but not the sheet, until it is applied');
+    await click('Cancel'); await closed();
+    await openFilters(); await clickTab('Condition'); await typed(`${DLG} input`, 'abc');
+    must(/Condition: .*not a number/.test(await ev(`document.querySelector('${DLG} .fmodal__errors').textContent`)), 'the reason, in words');
+    must(await ev(`${btn('OK')}.disabled && ${btn('Apply')}.disabled`), 'OK and Apply are off');
+    await typed(`${DLG} input`, '5'); must(!(await ev(`${btn('OK')}.disabled`)), 'fixed: OK is on');
+    await click('Cancel'); await closed();
+  });
+
+  await check('General: Custom value list, Use all, All / None and Exclude', async () => {
+    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: [] })]`);
+    await openFilters(); await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length >= 4`, 'values');
+    await click('All'); must((await ev(`[...document.querySelectorAll('${DLG} .ws-fcard__item input')].every((c) => c.checked)`)), 'All ticks every value');
+    await click('None'); must((await ev(`[...document.querySelectorAll('${DLG} .ws-fcard__item input')].every((c) => !c.checked)`)), 'None clears them');
+    await ev(`document.querySelector('${DLG} input[value=custom]').click()`);
+    await typed(`${DLG} textarea`, 'EU\n US \n\nEU');
+    must((await summary())[1][1] === '2 values', J(await summary()));
+    await ev(`document.querySelector('${DLG} .fmodal__row input[type=checkbox]').click()`); // Exclude
+    must((await summary())[1][1] === 'All except 2 values', J(await summary()));
+    await ev(`document.querySelector('${DLG} input[value=all]').click()`);
+    must((await summary())[1][1] === 'All', 'Use all: the ticks are ignored');
+    await ev(`document.querySelector('${DLG} input[value=custom]').click()`);
+    await click('OK'); await closed(); await settle(300);
+    must(J((await filters()).map((x) => [x.op, x.values])) === J([['notin', ['EU', 'US']]]), J(await filters()));
+  });
+
+  await check('a number: Range of values · At least · At most · Special, the active tab applies, one filter is rewritten', async () => {
+    await fresh(`s.filters = [f('qty', 'numeric', { op: '=', value: '', card: { mode: 'range' } })]`);
+    await openFilters();
+    must(J(await tabsText()) === J(['Range of values', 'At least', 'At most', 'Special']), J(await tabsText()));
+    must(!(await ev(`!!document.querySelector('${DLG} .fdialog__summary')`)), 'a number has no Summary box');
+    await ev(`document.querySelectorAll('${DLG} .fmodal__input')[0].focus()`);
+    await typed(`${DLG} .fmodal__input`, '1'); must(/both/i.test(await ev(`document.querySelector('${DLG} .fmodal__errors').textContent`)), 'one end alone is named');
+    await ev(`(() => { const i = document.querySelectorAll('${DLG} .fmodal__input')[1]; i.value = '9'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    must((await ev(`[...document.querySelectorAll('${DLG} .fmodal__input')].map((i) => i.placeholder).join()`)) === 'minimum,maximum', 'minimum / maximum boxes');
+    await click('Apply'); await settle(300);
+    must(J((await filters()).map((x) => [x.op, x.values])) === J([['between', ['1', '9']]]) && (await filters())[0].card?.mode === 'range', J(await filters()));
+    await clickTab('At least'); await typed(`${DLG} .fmodal__input`, '5'); await click('Apply'); await settle(300);
+    must(J((await filters()).map((x) => [x.op, x.value, x.values])) === J([['>=', '5', null]]) || ((await filters())[0].op === '>=' && (await filters())[0].values === undefined), J(await filters()));
+    await clickTab('Special'); await ev(`document.querySelector('${DLG} input[value=isnull]').click()`); await click('OK'); await closed(); await settle(300);
+    must((await filters()).length === 1 && (await filters())[0].op === 'isnull', J(await filters()));
+  });
+
+  await check('a date: the same four tabs, boxes named Starting point and Ending point', async () => {
+    await fresh(`s.filters = [f('placed', 'temporal', { op: '=', value: '' })]`);
+    await openFilters();
+    must((await ev(`[...document.querySelectorAll('${DLG} .fmodal__input')].map((i) => i.placeholder).join()`)) === 'Starting point,Ending point', 'range boxes');
+    await typed(`${DLG} .fmodal__input`, 'not a date'); await ev(`(() => { const i = document.querySelectorAll('${DLG} .fmodal__input')[1]; i.value = '2024-12-31'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`); must(/not a date/.test(await ev(`document.querySelector('${DLG} .fmodal__errors').textContent`)), 'a bad date is named');
+    await typed(`${DLG} .fmodal__input`, '2024-01-01');
+    await ev(`(() => { const i = document.querySelectorAll('${DLG} .fmodal__input')[1]; i.value = '2024-12-31'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await click('OK'); await closed(); await settle(300);
+    must(J((await filters()).map((x) => [x.op, x.values])) === J([['between', ['2024-01-01', '2024-12-31']]]), J(await filters()));
+  });
+
+  await check('what the modal does not edit stays, is listed, and goes only when asked; Remove filter takes the whole field', async () => {
+    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] }), f('region', 'text', { op: 'between', values: ['a', 'z'] })]`);
+    await openFilters();
+    must(/Also: .*between/.test(await ev(`document.querySelector('${DLG} .fmodal__unowned').textContent`)), `the unowned filter is listed: ${await ev(`document.querySelector('${DLG} .fmodal__unowned').outerHTML`)}`);
+    await tick(0); await click('OK'); await closed(); await settle(300);
+    must((await filters()).length === 2 && (await filters())[1].op === 'between', `kept: ${J(await filters())}`);
+    await openFilters(); await ev(`document.querySelector('${DLG} .fmodal__also button').click()`); await click('OK'); await closed(); await settle(300);
+    must(J((await filters()).map((x) => x.op)) === J(['in']), `removed on request: ${J(await filters())}`);
+    await fresh(`s.filters = [f('region', 'text', { op: 'in', values: ['EU'] }), f('region', 'text', { op: 'contains', value: 'a' })]`);
+    await flyout();
+    must(await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__main').length === 1`), 'two parts, one card');
+    await cardMenu(0, 'Remove filter'); await settle(300);
+    must((await filters()).length === 0, 'Remove filter takes every part');
   });
 
   await check('a filter on an aggregated measure is a card of its own, with its editor in the dialog and a Measure badge', async () => {
@@ -383,13 +370,13 @@ try {
     await b.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
   });
 
-  await check('design probe: the dialog on each kind of tab and the chart controls (D196-D198), in light, dark and One Dark', async () => {
+  await check('design probe: the modal on each kind of tab and the chart controls (D198, D200), in light, dark and One Dark', async () => {
     const { designProbe, formatProbe } = await import('./design-probe.mjs');
     const probe = async (label, sel) => { const r = await designProbe(ev, sel, { sleep: b.sleep, settle: 1000 }); console.log(`probe ${label}: ` + (r.findings.length ? '\n' + formatProbe(r) : 'no findings')); return r.findings.length; };
     let n = 0;
     for (const width of [1400, 760]) { // the widest and a narrow window
     await b.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }); await b.sleep(400);
-    for (const [field, cat, extra, tabs] of [['region', 'text', "op: 'in', values: []", ['General', 'Wildcard', 'Condition', 'Top', 'Special']], ['placed', 'temporal', "op: 'in', values: []", ['Relative dates', 'Range of dates', 'Date parts', 'Special']], ['qty', 'numeric', "op: '=', value: ''", ['Range of Values', 'At Least']]]) {
+    for (const [field, cat, extra, tabs] of [['region', 'text', "op: 'in', values: []", ['General', 'Wildcard', 'Condition', 'Top']], ['placed', 'temporal', "op: '=', value: ''", ['Range of values', 'At least', 'At most', 'Special']], ['qty', 'numeric', "op: '=', value: ''", ['Range of values', 'At least', 'Special']]]) {
       await fresh(`s.filters = [f(${J(field)}, ${J(cat)}, { ${extra} })]`);
       await openFilters();
       for (const t of tabs) { await clickTab(t); n += await probe(`${field} / ${t} @${width}`, DLG); }

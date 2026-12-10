@@ -1,4 +1,4 @@
-// Browser checks for a calculated field as a FILTER (D82): the real dev app (APP_URL, default http://localhost:5228) in headless
+// Browser checks for a calculated field as a FILTER (D82), made in the filter modal (D200): the real dev app (APP_URL, default http://localhost:5228) in headless
 // Chromium, driven over the DevTools protocol (tests/live/cdp.mjs), with every /api/* call answered by a mock —
 // nothing reaches a ClickHouse. Run:  node tests/live/calc-filter-ui.mjs   (start the app first:
 //   cd src/DashboardBuilder && dotnet run --no-launch-profile --urls http://localhost:5228 ; stop it with fuser -k 5228/tcp)
@@ -132,22 +132,29 @@ try {
   await waitFor(`!!__t.chip('region')`, 'field pane filled');
 
   const filterTool = `document.querySelector('.ws-tool[aria-label^="Filters"]')`;
-  const opSelect = `document.querySelector('select[aria-label^="Filter operator for"]')`;
-  const shot = async (name) => { try { writeFileSync(join(SHOTS, name), Buffer.from((await b.send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } catch { /* optional */ } };
+    const shot = async (name) => { try { writeFileSync(join(SHOTS, name), Buffer.from((await b.send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } catch { /* optional */ } };
 
   const newCalcNamed = async (name, formula) => { await openNewDialog(); await fillDialog(name, formula); await saveDialog(); };
-  // The Filters flyout is one clickable card per filter (D195): its ⋯ menu holds the operators; its dialog holds the values / the value box.
+  // The Filters flyout is one clickable card per FIELD (D195, D200): a card (or a drop) opens the filter modal, a draft that reaches the sheet only on OK / Apply; the card's ⋯ menu holds Remove filter.
   const CARD = '#ws-toolfly .ws-fcard__main', DLG = 'dialog.fdialog[open]';
-  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn--primary').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
-  const openCard = async (n = 0) => { await closeDlg(); await ev(`document.querySelectorAll('${CARD}')[${n}].click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter dialog'); };
+  const btn = (t) => `[...document.querySelectorAll('${DLG} button')].find((x) => x.textContent === ${J(t)})`;
+  const click = (t) => ev(`${btn(t)}.click()`);
+  const closed = () => waitFor(`!document.querySelector('${DLG}')`, 'modal closed');
+  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await click('Cancel'); await closed(); } };
+  const flyout = async () => { if (!(await ev(`!!document.querySelector('#ws-toolfly .ws-fcard')`))) await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`); await waitFor(`!!document.querySelector('${CARD}')`, 'a filter card'); };
+  const dropField = async (name) => { await closeDlg(); await ev(`(() => { __t.drag(__t.chip(${J(name)}), ${filterTool}); return true; })()`); await waitFor(`!!document.querySelector('${DLG}')`, 'the modal a drop opens'); };
   const openFilterMenu = async () => {
     await closeDlg();
+    await flyout();
     await ev(`document.querySelector('#ws-toolfly .ws-fcard__menu').click()`);
     await waitFor(`document.querySelector('.ctx-menu') !== null`, 'filter menu');
   };
   const removeCard = async () => { await openFilterMenu(); await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitem]')].find((o) => o.textContent.trim() === 'Remove filter').click()`); };
-  const menuOps = () => ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].map((o) => o.textContent.trim())`);
-  const pickOp = (label) => ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].find((o) => o.textContent.trim() === ${J(label)}).click()`);
+  const tabsText = () => ev(`[...document.querySelectorAll('${DLG} .ws-ftab')].map((x) => x.textContent)`);
+  const clickTab = async (label) => { await ev(`[...document.querySelectorAll('${DLG} .ws-ftab')].find((x) => x.textContent === ${J(label)}).click()`); await b.sleep(150); };
+  const typed = (css, v) => ev(`(() => { const e = document.querySelector(${J(css)}); e.value = ${J(v)}; e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  // A number's At least tab: type the bound, then OK (a drop makes nothing until it is applied).
+  const atLeast = async (v) => { await clickTab('At least'); await typed(`${DLG} .fmodal__input`, v); await click('OK'); await closed(); await settle(400); };
 
   await dragChip('region', `__t.zone('rows')`);
   await dragChip('amount', `__t.zone('columns')`);
@@ -156,65 +163,56 @@ try {
   await newCalcNamed('Region calc', '[orders.region]');
   await newCalcNamed('Unit price', 'SUM([orders.amount]) / SUM([orders.qty])');
 
-  await check('a row-level number dropped on Filters becomes a filter card; its query carries the tree, the label and a bound value', async () => {
+  await check('a row-level number dropped on Filters opens the modal; At least + OK makes a filter card; its query carries the tree, the label and a bound value', async () => {
     await ev(`(() => { __t.drag(__t.chip('Net'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('${CARD}')`, 'filter card');
+    await waitFor(`!!document.querySelector('${DLG}')`, 'the modal a drop opens');
     must(!/can't be a filter/.test(await toastText()), `toast: ${J(await toastText())}`);
-    await openFilterMenu();
-    const ops = await menuOps();
-    must(ops.includes('between') && ops.includes('>') && !ops.includes('top'), `operators: ${J(ops)}`);
-    await pickOp('>');
-    await openCard();
-    await waitFor(`document.querySelector('${DLG} input.ws-pill__val') !== null`, 'value input (in the dialog)');
+    must((await ev(`document.getElementById('fdialog-title').textContent.trim()`)) === 'Filter [Net]', 'the calculation names the modal');
+    must(J(await tabsText()) === J(['Range of values', 'At least', 'At most', 'Special']), `tabs: ${J(await tabsText())}`);
+    must(!(await ev(`!!document.querySelector('${CARD}')`)), 'no card while the draft is open');
     queries.length = 0;
-    await ev(`(() => { const i = document.querySelector('${DLG} input.ws-pill__val'); i.value = '100'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    await settle(400);
+    await atLeast('100');
+    must(await ev(`!!document.querySelector('${CARD}')`), 'OK makes the card');
     const f = (lastQuery()?.filters ?? [])[0];
-    must(f && f.op === '>' && f.value === '100' && f.column === 'Net' && f.db === '' && f.table === '' && f.calc?.k === 'bin', `filter sent: ${J(f)}`);
+    must(f && f.op === '>=' && f.value === '100' && f.column === 'Net' && f.db === '' && f.table === '' && f.calc?.k === 'bin', `filter sent: ${J(f)}`);
     must(hasKey(f.calc, 'column') && J(f.calc).includes('"amount"'), `tree: ${J(f.calc)}`);
     await shot('calc-filter-light.png');
-    await closeDlg();
   });
 
-  await check('D199: a drop opens the filter dialog; Cancel takes the new filter off again, OK keeps it', async () => {
-    await closeDlg();
+  await check('D200: a drop opens the filter modal and makes nothing; Cancel leaves no card, OK keeps it; dropping the field again reopens its filter', async () => {
+    await removeCard();
+    await waitFor(`!document.querySelector('${CARD}')`, 'filter removed');
     const cards = () => ev(`document.querySelectorAll('${CARD}').length`);
     const before = await cards();
-    await ev(`(() => { __t.drag(__t.chip('Net'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('${DLG}')`, 'the dialog the drop opened');
-    must((await cards()) === before + 1, 'the new filter exists while the dialog is open');
-    await ev(`[...document.querySelectorAll('${DLG} .dialog__foot button')].find((x) => x.textContent === 'Cancel').click()`);
-    await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed by Cancel');
+    await dropField('Net');
+    must((await cards()) === before, 'no card while the draft is open');
+    await typed(`${DLG} .fmodal__input`, '1');
+    await click('Cancel'); await closed();
     await settle(300);
-    must((await cards()) === before, `Cancel removes the filter the drop made (${await cards()} cards, was ${before})`);
-    await ev(`(() => { __t.drag(__t.chip('Net'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('${DLG}')`, 'the dialog the second drop opened');
-    await closeDlg(); // OK
-    await settle(300);
+    must((await cards()) === before, `Cancel leaves no filter (${await cards()} cards, was ${before})`);
+    await dropField('Net'); await atLeast('100');
     must((await cards()) === before + 1, 'OK keeps it');
+    await dropField('Net'); // it already has a filter: the drop reopens that filter
+    must(await ev(`document.querySelector('${DLG} .ws-ftab[aria-selected="true"]').textContent === 'At least' && document.querySelector('${DLG} .fmodal__input').value === '100'`), 'the drop reopens the existing filter');
+    await click('Cancel'); await closed();
+    must((await cards()) === before + 1, 'still one card for the field');
     await removeCard(); // back to the state the next check expects
     await settle(300);
     must((await cards()) === before, 'removed again');
   });
 
-  await check('a text calculation: in lists its members from a one-dimension calculated query, then filters by the picked two', async () => {
-    await removeCard();
-    await waitFor(`!document.querySelector('${CARD}')`, 'filter removed');
-    await ev(`(() => { __t.drag(__t.chip('Region calc'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('${CARD}')`, 'second filter card');
-    await openFilterMenu();
-    const ops = await menuOps();
-    must(ops.includes('contains') && ops.includes('in') && !ops.includes('top'), `text operators: ${J(ops)}`);
+  await check('a text calculation: General lists its members from a one-dimension calculated query, then filters by the picked two', async () => {
     queries.length = 0;
-    await pickOp('in');
-    await openCard();
-    await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all)').length === 3`, 'members listed (in the dialog)');
+    await dropField('Region calc');
+    must((await ev(`document.getElementById('fdialog-title').textContent.trim()`)) === 'Filter [Region calc]', 'the calculation names the modal');
+    must(J(await tabsText()) === J(['General', 'Wildcard']), `a calculated text field gets General and Wildcard only: ${J(await tabsText())}`);
+    await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length === 3`, 'members listed (in the modal)');
     const m = queries.find((q) => (q.measures ?? []).length === 0 && (q.rowDimensions ?? []).length === 1);
     must(m && m.rowDimensions[0].calc && m.rowDimensions[0].column === 'Region calc' && m.limit === 201 && (m.filters ?? []).length === 0, `member query: ${J(m)}`);
     queries.length = 0;
-    await ev(`(() => { const r = document.querySelectorAll('${DLG} .ws-fcard__item:not(.ws-fcard__all) input'); r[0].click(); r[2].click(); return true; })()`);
+    await ev(`(() => { const r = document.querySelectorAll('${DLG} .ws-fcard__item input'); r[0].click(); r[2].click(); return true; })()`);
+    await click('OK'); await closed();
     await settle(400);
-    await closeDlg();
     const f = (lastQuery()?.filters ?? [])[0];
     must(f && f.op === 'in' && J(f.values) === J(['APAC', 'US']) && f.calc?.k === 'field', `filter sent: ${J(f)}`);
   });
@@ -238,21 +236,14 @@ try {
   });
 
   await check('a histogram applies a calculated filter that reads its table: the request carries the tree; no "ignored" notice', async () => {
-    await ev(`(() => { __t.drag(__t.chip('Net'), ${filterTool}); return true; })()`);
-    await waitFor(`!!document.querySelector('${CARD}')`, 'filter card');
-    await openFilterMenu();
-    await pickOp('>');
-    await openCard();
-    await waitFor(`document.querySelector('${DLG} input.ws-pill__val') !== null`, 'value input (in the dialog)');
-    await ev(`(() => { const i = document.querySelector('${DLG} input.ws-pill__val'); i.value = '100'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    await settle(400);
-    await closeDlg();
+    await dropField('Net'); await atLeast('100');
+    must(await ev(`!!document.querySelector('${CARD}')`), 'filter card');
     histograms.length = 0;
     await ev(`document.querySelector('.ws-pick--chart .ws-pick__btn').click()`);
     await ev(`[...document.querySelectorAll('.ws-charttypes .menu__item')].find((x) => x.textContent.trim() === 'Histogram').click()`);
     await until(() => histograms.length > 0, 'histogram request');
     const f = (histograms[histograms.length - 1].filters ?? [])[0];
-    must(f && f.op === '>' && f.value === '100' && f.column === 'Net' && f.calc?.k === 'bin' && J(f.calc).includes('"orders"'), `histogram filter sent: ${J(f)}`);
+    must(f && f.op === '>=' && f.value === '100' && f.column === 'Net' && f.calc?.k === 'bin' && J(f.calc).includes('"orders"'), `histogram filter sent: ${J(f)}`);
     must(!/don't apply to a histogram/.test(await ev(`document.getElementById('ws-notice')?.textContent ?? document.body.textContent`)), 'an ignored-filter notice is showing');
     await shot('calc-filter-histogram.png');
     await ev(`document.querySelector('.ws-pick--chart .ws-pick__btn').click()`);
@@ -262,7 +253,7 @@ try {
   });
 
   await check('dark theme renders the calculated filter card', async () => {
-    await ev(`(() => { __t.drag(__t.chip('Net'), ${filterTool}); return true; })()`);
+    await dropField('Net'); await atLeast('100');
     await waitFor(`!!document.querySelector('${CARD}')`, 'card');
     await ev(`document.documentElement.setAttribute('data-theme', 'dark')`);
     await shot('calc-filter-dark.png');

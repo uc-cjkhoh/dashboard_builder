@@ -209,18 +209,25 @@ try {
     must(await ev(`document.querySelector('.ctx-menu [aria-checked=true]').textContent.trim() === 'Month'`), 'Month not ticked');
     await ev(`document.querySelector('.ctx-menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   });
-  await check('a filter card (D195): its ⋯ menu holds the operators and sharing, its dialog the values; nothing is inline', async () => {
+  await check('a filter card (D195, D200): a drop opens the modal and makes nothing until OK; the card\'s ⋯ menu holds include / exclude and sharing, its modal the values; nothing is inline', async () => {
     await dragChip('region', `document.querySelector('.ws-tool[aria-label^="Filters"]')`);
+    await waitFor(`!!document.querySelector('dialog.fdialog.fmodal[open] .ws-fcard__item')`, 'the modal a drop opens');
+    must(await ev(`!document.querySelector('#ws-toolfly .ws-fcard__main')`), 'a drop made a card before OK');
+    await ev(`document.querySelector('dialog.fdialog[open] .ws-fcard__item input').click()`);
+    await ev(`[...document.querySelectorAll('dialog.fdialog[open] .dialog__foot button')].find((x) => x.textContent === 'OK').click()`);
+    await waitFor(`!document.querySelector('dialog.fdialog[open]')`, 'dialog closed');
     await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'filter card');
     must(await ev(`!document.querySelector('.ws-pill__filter, #ws-toolfly .ws-pill--filter')`), 'inline filter controls');
     await ev(`document.querySelector('#ws-toolfly .ws-fcard__menu').click()`);
     await waitFor(`!!document.querySelector('.ctx-menu')`, 'card menu');
-    must(await ev(`document.querySelectorAll('.ctx-menu [role=menuitemradio]').length >= 4`), 'the operators');
-    must((await ctxItems()).includes('Apply on every dashboard'), 'share toggle');
+    must(J(await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio]')].map((x) => x.textContent.trim())`)) === J(['Include values', 'Exclude values']), 'the operator radios are gone: only Include / Exclude remain (the modal\'s tabs choose how a field is filtered)');
+    const items = await ctxItems();
+    for (const w of ['Include values', 'Exclude values', 'Show filter', 'Apply on every dashboard', 'Remove filter']) must(items.includes(w), `missing ${w} in ${J(items)}`);
     await ev(`document.querySelector('.ctx-menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').click()`);
-    await waitFor(`!!document.querySelector('dialog.fdialog[open] .ws-fcard__search')`, 'the values dialog');
-    await ev(`document.querySelector('dialog.fdialog[open] .dialog__foot .btn--primary').click()`);
+    await waitFor(`!!document.querySelector('dialog.fdialog.fmodal[open] .ws-fcard__item')`, 'the values modal');
+    must(await ev(`!document.querySelector('dialog.fdialog[open] .ws-fcard__search')`), 'the modal has no search box');
+    await ev(`[...document.querySelectorAll('dialog.fdialog[open] .dialog__foot button')].find((x) => x.textContent === 'Cancel').click()`);
     await waitFor(`!document.querySelector('dialog.fdialog[open]')`, 'dialog closed');
   });
   await check('a field row offers its options on right-click', async () => {

@@ -159,3 +159,14 @@ test("selectionFilters, several marks: a mark that can't be excluded stops them 
   const m = (r2, c, kind) => sel(key("region", r2), key("channel", c, kind));
   assert.equal(selectionFilters(several(m("EU", "app"), m("US", "web", null)), "exclude", [], cat, 8).ok, false);
 });
+
+test("Keep only / Exclude on a field that has other parts (a wildcard, a top-N) change only its list: the other parts stay (D200)", () => {
+  const wild = F("contains", { value: "ea" }), top = F("top", { value: "3", topBy: { db: "d", table: "orders", column: "qty", agg: "sum" } }), list = F("in", { values: ["US"] });
+  const keep = selectionFilters(sel(key("region", "EU")), "keep", [list, wild, top], cat, 8);
+  assert.ok(keep.ok);
+  assert.deepEqual(keep.filters.map((f) => f.op), ["in", "contains", "top"]);
+  assert.deepEqual(keep.filters[0].values, ["EU"]); assert.equal(keep.filters[1], wild); assert.equal(keep.filters[2], top);
+  const out = selectionFilters(sel(key("region", "EU")), "exclude", [list, wild, top], cat, 8);
+  assert.ok(out.ok);
+  assert.deepEqual(out.filters.map((f) => f.op), ["in", "contains", "top", "notin"]); // the Exclude list is a part of its own beside the Include list
+});

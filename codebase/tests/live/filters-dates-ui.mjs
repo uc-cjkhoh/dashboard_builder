@@ -1,4 +1,4 @@
-// Browser checks for the filter editor and the Dates tool (beginner-test fixes): the real dev app (APP_URL, default http://localhost:5180) in headless
+// Browser checks for the filter modal (D200) and the Dates tool (beginner-test fixes): the real dev app (APP_URL, default http://localhost:5180) in headless
 // Chromium, driven over the DevTools protocol (tests/live/cdp.mjs), with every /api/* call answered by a mock —
 // nothing reaches a ClickHouse. Run:  node tests/live/filters-dates-ui.mjs   (start the app first:
 //   cd src/DashboardBuilder && dotnet run --no-launch-profile --urls http://localhost:5180 ; stop it with fuser -k 5180/tcp)
@@ -173,68 +173,85 @@ try {
     await ev(`document.querySelector('.ws-shelf--period button[aria-label="Remove field"], .ws-toolfly .ws-pill button[aria-label="Remove field"]')?.click()`);
   });
 
-  // Once a filter exists the Filters flyout is its cards alone (D194): the ⋯ menu on a card holds the operator, sharing and Remove.
+  // Once a filter exists the Filters flyout is its cards alone (D194): one card per FIELD (D200), the ⋯ menu holds sharing and Remove. A drop or a card opens the filter modal, a DRAFT (D200).
   const DLG = 'dialog.fdialog[open]';
-  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await ev(`document.querySelector('${DLG} .dialog__foot .btn--primary').click()`); await waitFor(`!document.querySelector('${DLG}')`, 'dialog closed'); } };
-  const openCard = async (n) => { await closeDlg(); await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__main')[${n}].click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter dialog'); };
-  const cardMenu = (n) => ev(`document.querySelectorAll('#ws-toolfly .ws-fcard')[${n}].querySelector('.ws-fcard__menu').click()`);
-  const closeMenu = () => ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  const btn = (t) => `[...document.querySelectorAll('${DLG} button')].find((x) => x.textContent === ${J(t)})`;
+  const click = (t) => ev(`${btn(t)}.click()`);
+  const closed = () => waitFor(`!document.querySelector('${DLG}')`, 'the modal closed');
+  const closeDlg = async () => { if (await ev(`!!document.querySelector('${DLG}')`)) { await click('Cancel'); await closed(); } };
+  const flyout = async () => { if (!(await ev(`!!document.querySelector('#ws-toolfly .ws-fcard')`))) await ev(`document.querySelector('.ws-tool[data-tool="filters"]').click()`); await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard__main')`, 'a filter card'); };
+  const dropField = async (name) => { await closeDlg(); await ev(`(() => { __t.drag(__t.chip(${J(name)}), ${filterTool}); return true; })()`); await waitFor(`!!document.querySelector('${DLG}')`, 'the modal a drop opens'); };
+  const openCard = async (n) => { await closeDlg(); await flyout(); await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard__main')[${n}].click()`); await waitFor(`!!document.querySelector('${DLG}')`, 'filter modal'); };
+  const cardMenu = async (n) => { await closeDlg(); await flyout(); await ev(`document.querySelectorAll('#ws-toolfly .ws-fcard')[${n}].querySelector('.ws-fcard__menu').click()`); await waitFor(`!!document.querySelector('.ctx-menu')`, 'the card menu'); };
   const cards = () => ev(`document.querySelectorAll('#ws-toolfly .ws-fcard').length`);
-  await check('a filter on a text field starts as an "in" list, not "="', async () => {
+  const tabsText = () => ev(`[...document.querySelectorAll('${DLG} .ws-ftab')].map((x) => x.textContent)`);
+  const clickTab = async (label) => { await ev(`[...document.querySelectorAll('${DLG} .ws-ftab')].find((x) => x.textContent === ${J(label)}).click()`); await b.sleep(150); };
+  const typed = (css, v) => ev(`(() => { const e = document.querySelector(${J(css)}); e.value = ${J(v)}; e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  const picked = (css, v) => ev(`(() => { const e = document.querySelector(${J(css)}); e.value = ${J(v)}; e.dispatchEvent(new Event('change', { bubbles: true })); return e.value === ${J(v)}; })()`);
+  const sheetFilters = () => ev(`import('/features/Core/store.js').then((m) => JSON.stringify(m.activeWorksheet().sheet.filters.map((f) => [f.column, f.op, f.values ?? f.value])))`).then(JSON.parse);
+  await check('a text field dropped on Filters opens the modal on General with nothing made; ticking a member and OK makes an "in" list, one name-only card', async () => {
     await ev(`(() => { __t.drag(__t.chip('status'), ${filterTool}); return true; })()`);
+    await waitFor(`!!document.querySelector('${DLG}')`, 'the modal a drop opens');
+    must((await ev(`document.getElementById('fdialog-title').textContent.trim()`)) === 'Filter [orders.status]', 'the modal names the field');
+    must(J(await tabsText()) === J(['General', 'Wildcard', 'Condition', 'Top']), `tabs: ${J(await tabsText())}`);
+    await waitFor(`document.querySelectorAll('${DLG} .ws-fcard__item').length === 3`, 'the members');
+    must(J(await sheetFilters()) === '[]' && !(await ev(`!!document.querySelector('#ws-toolfly .ws-fcard')`)), 'a drop makes no filter and no card until it is applied');
+    await ev(`document.querySelectorAll('${DLG} .ws-fcard__item input')[2].click()`); // Shipped
+    await click('OK'); await closed(); await settle(300);
     await waitFor(`!!document.querySelector('#ws-toolfly .ws-fcard')`, 'filter card');
+    must(J(await sheetFilters()) === J([['status', 'in', ['Shipped']]]), `sheet: ${J(await sheetFilters())}`);
     must(await ev(`document.querySelector('#ws-toolfly .ws-toolpanel__slot') === null`), 'no slot once a filter exists (D194)');
     must(/^orders\.status$/.test(await ev(`document.querySelector('#ws-toolfly .ws-fcard__main').textContent.trim()`)), 'the card is the field name alone (D195)');
-    await cardMenu(0);
-    must((await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitemradio][aria-checked=true]')].map((o) => o.textContent.trim())`)).includes('in'), 'in is checked');
-    await closeMenu();
   });
 
-  await check('the card menu changes the operator; the Top N box shows all four digits; Remove filter takes the card away', async () => {
-    await ev(`(() => { __t.drag(__t.chip('region'), ${filterTool}); return true; })()`); // second filter, on region
-    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 2`, 'two cards');
-    await cardMenu(1);
-    await pickOp('top');
-    await openCard(1);
-    await waitFor(`!!document.querySelector('${DLG} .ws-pill__topn')`, 'top control (in the dialog)');
-    const wf = await ev(`document.querySelector('${DLG} .ws-pill__topn').getBoundingClientRect().width`);
-    must(wf >= 60, `flyout Top N box ${wf}px wide`);
+  await check('the Top tab\'s N box shows all four digits and the second field gets its own card; Remove filter takes the card away', async () => {
+    await dropField('region'); // second filter, on region: the Top tab
+    await clickTab('Top');
+    const box = `document.querySelector('${DLG} .fmodal__input')`; // the Top tab's N box
+    await typed(`${DLG} .fmodal__input`, '1000');
+    const wf = await ev(`${box}.getBoundingClientRect().width`);
+    must(wf >= 60, `Top N box ${wf}px wide`);
+    must((await ev(`${box}.value`)) === '1000', `the box holds ${await ev(`${box}.value`)}`);
     await shot('flyout-menu-light.png');
-    await closeDlg();
+    await click('OK'); await closed(); await settle(300);
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 2`, 'two cards');
+    must((await sheetFilters()).some((f) => f[0] === 'region' && f[1] === 'top'), `sheet: ${J(await sheetFilters())}`);
     await cardMenu(1);
     await ev(`[...document.querySelectorAll('.ctx-menu [role=menuitem]')].find((o) => o.textContent.trim() === 'Remove filter').click()`);
     await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 1`, 'region filter removed');
   });
 
-  // A text "=" / "in" is a member checklist on the card (D190), so a typed value is the contains / starts-with / ends-with kind.
-  await check('the card menu switches a text filter to "contains": the card shows a value box and the typed value reaches the query', async () => {
-    await cardMenu(0);
-    await pickOp('contains');
+  // A text "in" list is a member checklist (D190, D200); a typed value is the Wildcard tab's contains / starts-with / ends-with, which applies TOGETHER with the list.
+  await check('the Wildcard tab adds a "contains" part to the field\'s list: the typed value reaches the query next to the list, on the same card', async () => {
     await openCard(0);
-    await waitFor(`!!document.querySelector('${DLG} input[aria-label^="Value for"]')`, 'value box (in the dialog)');
-    await ev(`(() => { const i = document.querySelector('${DLG} input[aria-label^="Value for"]'); i.value = 'ship'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    await settle(300);
-    must((await ev(`document.querySelector('${DLG} .ws-fcard__opsel')?.value`)) === 'contains', 'the dialog\'s Wildcard tab says "contains" (the operator moved there, D195, D196)');
-    must(!/contains/.test(await ev(`document.querySelector('#ws-toolfly .ws-fcard').textContent`)), 'the card still says "contains"');
-    await closeDlg();
-    must(/contains/.test(J(lastQuery()?.filters ?? [])) && /ship/.test(J(lastQuery()?.filters ?? [])), J(lastQuery()?.filters));
+    await clickTab('Wildcard');
+    await picked(`${DLG} select`, 'contains');
+    await typed(`${DLG} input`, 'ship');
+    must(await ev(`[...document.querySelectorAll('${DLG} .fdialog__sumrow')].some((r) => r.children[0].textContent === 'Wildcard' && r.children[1].textContent === 'contains "ship"')`), 'the Summary names the wildcard');
+    await click('OK'); await closed(); await settle(300);
+    must(!/contains/.test(await ev(`document.querySelector('#ws-toolfly .ws-fcard').textContent`)), 'the card stays name-only');
+    must(await cards() === 1, 'one card for the field');
+    const fs = lastQuery()?.filters ?? [];
+    must(fs.some((x) => x.op === 'in' && J(x.values) === J(['Shipped'])) && fs.some((x) => x.op === 'contains' && x.value === 'ship'), J(fs));
   });
 
   await check('filters that removed every row say "No rows match the filters."', async () => {
     await waitFor(`/No rows match the filters\./.test(document.getElementById('ws-chart').textContent)`, 'filtered empty message');
   });
 
-  await check('two filters that exclude each other are flagged on both cards, in words, and in the notice', async () => {
-    await ev(`(() => { __t.drag(__t.chip('status'), ${filterTool}); return true; })()`);
-    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 2`, 'second status card');
-    await cardMenu(0);
-    await pickOp('in'); // back to a member list
-    const tick = async (n, name) => { await openCard(n); await waitFor(`document.querySelectorAll('${DLG} input[type=checkbox]').length >= 3`, 'members'); await ev(`(() => { const l = [...document.querySelectorAll('${DLG} label')].find((x) => x.textContent.trim() === ${J(name)}); l.querySelector('input').click(); return true; })()`); await settle(300); await closeDlg(); };
-    await tick(0, 'Shipped');
-    await tick(1, 'Cancelled');
-    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard__warn').length === 2 && /exclude each other/.test(document.querySelector('#ws-toolfly .ws-fcard__warn').textContent)`, 'card warning');
+  // The modal cannot make two list filters on one field (a field's list is one part, D200), but a workbook can hold them: the field's card is flagged and the second one is listed in the modal as "Also".
+  await check('two list filters on one field that exclude each other (loaded, not made) flag the field\'s card, in words, and the notice', async () => {
+    await closeDlg();
+    await ev(`import('/features/Core/store.js').then((m) => { const d = m.activeWorksheet(), s = d.sheet; const f = (values) => ({ db: 'shop', table: 'orders', column: 'status', category: 'text', op: 'in', values }); s.filters = [f(['Shipped']), f(['Cancelled'])]; m.updateSheet(d.id, s); return true; })`);
+    await waitFor(`document.querySelectorAll('#ws-toolfly .ws-fcard').length === 1 && document.querySelectorAll('#ws-toolfly .ws-fcard__warn').length === 1 && /exclude each other/.test(document.querySelector('#ws-toolfly .ws-fcard__warn').textContent)`, 'card warning');
     await waitFor(`/exclude each other/.test(document.querySelector('#worksheet-view').textContent)`, 'notice under the chart');
+    await openCard(0);
+    must(/Also: /.test(await ev(`document.querySelector('${DLG} .fmodal__unowned')?.textContent ?? ''`)), 'the second list is listed in the modal');
+    await closeDlg();
     await shot('conflict-light.png');
+  });
+
+  await check('the conflict card passes the design probe in every scheme', async () => {
     const { designProbe, formatProbe } = await import('./design-probe.mjs'); // the conflict card: warning icon + words, danger ink, dashed danger edge, in every scheme
     const r = await designProbe(ev, '#ws-toolfly .ws-toolpanel', { sleep: b.sleep, settle: 1000 });
     console.log('conflict cards probe: ' + (r.findings.length ? '\n' + formatProbe(r) : 'no findings'));
